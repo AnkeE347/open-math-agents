@@ -1141,7 +1141,8 @@ theorem normalized_gt_iff {w : ℂ} {d a : ℝ} (hd : 0 < d) :
   · intro h
     linarith only [mul_lt_mul_of_pos_left h hp]
   · intro h
-    exact (mul_lt_mul_left hp).mp (by linarith only [h])
+    by_contra! hle
+    linarith only [h, mul_le_mul_of_nonneg_left hle hp.le]
 
 end MO218158
 
@@ -1404,7 +1405,10 @@ theorem mellinDensity_integrable {s u : ℝ} (hs : 0 < s) (hu : 0 ≤ u) :
     rw [Complex.norm_of_nonneg (Real.exp_pos _).le]
     exact Real.exp_le_one_iff.mpr (by linarith)
   have hF : IntegrableOn F (Ioi 0) := by
-    refine (mellinKernel_integrableOn hs hv).re.congr_fun ?_ measurableSet_Ioi
+    have hreal : IntegrableOn (fun x : ℝ =>
+      (((x ^ s : ℝ) : ℂ) * ((v : ℂ) / ((Real.exp x : ℂ) - (v : ℂ)))).re) (Ioi 0) :=
+      (mellinKernel_integrableOn hs hv).re
+    refine hreal.congr_fun ?_ measurableSet_Ioi
     intro t _
     change (((t ^ s : ℝ) : ℂ) * ((v : ℂ) / ((Real.exp t : ℂ) - (v : ℂ)))).re =
       t ^ s * (v / (Real.exp t - v))
@@ -1453,6 +1457,7 @@ theorem mellinDensity_ray_integrable {s u : ℝ} (hs : 0 < s) (hu : 0 ≤ u) :
     rw [rayA_of_pos hy', rayB_of_pos hy']
     exact numerator_density_kernel hu hy
   have hneg : IntegrableOn (fun y => -(K y).re) (Ioi u) := Integrable.neg hK.re
+  have him : IntegrableOn (fun y => (K y).im) (Ioi u) := hK.im
   constructor
   · apply integrable_of_vanishes_below (u := u)
     · refine hneg.congr_fun ?_ measurableSet_Ioi
@@ -1463,7 +1468,7 @@ theorem mellinDensity_ray_integrable {s u : ℝ} (hs : 0 < s) (hu : 0 ≤ u) :
     · intro y hy
       simp [mellinDensity, not_lt.mpr hy]
   · apply integrable_of_vanishes_below (u := u)
-    · refine hK.im.congr_fun ?_ measurableSet_Ioi
+    · refine him.congr_fun ?_ measurableSet_Ioi
       intro y _
       change ((mellinDensity s u y : ℂ) * (⟨-rayA y, rayB y⟩ : ℂ)).im =
         mellinDensity s u y * rayB y
@@ -1514,7 +1519,8 @@ private theorem ray_means_order {s u : ℝ} (hs : 0 < s) (hu : 0 ≤ u) :
       (h₀ : Integrable (fun y => mellinDensity s 0 y * f y))
       (h₁ : Integrable (fun y => mellinDensity s u y * f y)) :
       mean s 0 f ≤ mean s u f := by
-    apply weightedMean_le_of_likelihoodRatio hw₀ hw _ _ m₀ m hf (density_order hs hu)
+    refine weightedMean_le_of_likelihoodRatio hw₀ hw ?_ ?_ m₀ m hf
+      (fun _ _ hxy => density_order hs hu hxy)
     · simpa only [mul_comm] using h₀
     · simpa only [mul_comm] using h₁
   refine ⟨inc rayA_monotone hA₀ hA, inc rayB_monotone hB₀ hB, ?_⟩
@@ -1531,7 +1537,10 @@ private theorem ray_means_order {s u : ℝ} (hs : 0 < s) (hu : 0 ≤ u) :
     ring
   have ht (t : ℝ) (ht : 0 ≤ t) : Integrable (fun y => -rayG y * weight t y) := by
     simp only [heq]
-    simpa only [mul_comm] using ((mellinDensity_weighted_integrable hs ht).2.1).neg
+    have hA' : Integrable (fun y => rayA y * mellinDensity s t y) :=
+      ((mellinDensity_weighted_integrable hs ht).2.1).congr
+        (Filter.Eventually.of_forall (fun y => mul_comm (mellinDensity s t y) (rayA y)))
+    exact hA'.neg
   have hc := weightedMean_le_of_likelihoodRatio (w₀ := weight 0) (w₁ := weight u)
     (f := fun y => -rayG y) (by simpa only [weight, mul_comm] using hB₀)
     (by simpa only [weight, mul_comm] using hB) (ht 0 le_rfl) (ht u hu)
@@ -1550,11 +1559,16 @@ private theorem ray_geometric_order {s u : ℝ} (hs : 0 < s) (hu : 0 ≤ u) :
       radialQuotient (s+1) (Real.exp (-t)) =
       ⟨-(mean s t rayA) / k, mean s t rayB / k⟩ := by
     obtain ⟨hw, hA, hB⟩ := mellinDensity_weighted_integrable hs h
-    rw [radialQuotient_eq_integral_coordinates hs h hw hA hB]
-    apply Complex.ext <;> change _ = _
-    all_goals simp only [mean, coord, mass, k, Complex.mk_re, Complex.mk_im,
-      mul_comm (mellinDensity _ _ _) _, div_eq_mul_inv, mul_inv_rev, neg_mul, mul_assoc,
-      mul_comm, mul_left_comm]
+    have moment (f : ℝ → ℝ) : (∫ y, mellinDensity s t y * f y) = coord s t f := by
+      unfold coord
+      apply integral_congr_ae
+      exact Filter.Eventually.of_forall (fun y => mul_comm (mellinDensity s t y) (f y))
+    rw [radialQuotient_eq_integral_coordinates hs h hw hA hB, moment rayA, moment rayB]
+    apply Complex.ext
+    · change -(coord s t rayA) / (k * mass s t) = -(coord s t rayA / mass s t) / k
+      simp only [neg_div, div_div, mul_comm (mass s t) k]
+    · change coord s t rayB / (k * mass s t) = (coord s t rayB / mass s t) / k
+      simp only [div_div, mul_comm (mass s t) k]
   obtain ⟨hA, hB, hratio⟩ := ray_means_order hs hu
   have mA : 0 ≤ mean s 0 rayA := div_nonneg
     (integral_nonneg fun x => mul_nonneg (rayA_nonneg x) (mellinDensity_nonneg le_rfl _ _)) (hm 0 le_rfl).le
@@ -1564,9 +1578,9 @@ private theorem ray_geometric_order {s u : ℝ} (hs : 0 < s) (hu : 0 ≤ u) :
     unfold mean
     field_simp [(hm t ht).ne', (positive_B hs ht).ne']
     <;> ring
-  apply geometry_of_scaled_means hk mA mB _ (coords u hu) hA hB
-  · simpa only [neg_zero, Real.exp_zero] using coords 0 le_rfl
-  · simpa only [ratio u hu, ratio 0 le_rfl] using hratio
+  exact geometry_of_scaled_means hk mA mB
+    (by simpa only [neg_zero, Real.exp_zero] using coords 0 le_rfl)
+    (coords u hu) hA hB (by simpa only [ratio u hu, ratio 0 le_rfl] using hratio)
 
 /-- The complete implication in the submitted statement. -/
 theorem dominance {c s r : ℝ} (hc : 0 < c)
