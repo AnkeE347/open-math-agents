@@ -68,11 +68,15 @@ theorem mellinTerm_integral_norm {s : ℝ} (hs : -1 < s) (z : ℂ) (n : ℕ) :
     (∫ x : ℝ in Ioi 0, ‖mellinTerm s z n x‖) =
       ‖z‖ ^ (n + 1) * (Real.Gamma (s + 1) / ((n : ℝ) + 1) ^ (s + 1)) := by
   have hb : 0 < (n : ℝ) + 1 := by positivity
-  rw [← scaled_gamma_moment hs hb, ← integral_const_mul]
-  apply setIntegral_congr_fun measurableSet_Ioi
-  intro x hx
-  have hx' : 0 ≤ x := le_of_lt hx
-  rw [mellinTerm, norm_mul, norm_pow, Complex.norm_of_nonneg (by positivity)]
+  calc
+    _ = ∫ x : ℝ in Ioi 0, ‖z‖ ^ (n + 1) *
+        (Real.exp (-(((n : ℝ) + 1) * x)) * x ^ s) := by
+      apply setIntegral_congr_fun measurableSet_Ioi
+      intro x hx
+      change ‖z ^ (n+1) * ((Real.exp (-(((n : ℝ) + 1) * x)) * x ^ s : ℝ) : ℂ)‖ = _
+      rw [norm_mul, norm_pow, Complex.norm_of_nonneg
+        (mul_nonneg (Real.exp_pos _).le (Real.rpow_nonneg (le_of_lt hx) _))]
+    _ = _ := by rw [integral_const_mul, scaled_gamma_moment hs hb]
 
 /-- The interchange is valid on the entire closed unit disk for positive s. -/
 theorem mellinTerm_summable_integral_norm {s : ℝ} (hs : 0 < s) {z : ℂ} (hz : ‖z‖ ≤ 1) :
@@ -324,11 +328,18 @@ private theorem rootValue_limit {k : ℕ} {z : ℂ} (hn : ‖z ^ k‖ = 1)
   have he : Tendsto (fun s : ℝ => ((1 / (s + 1) : ℝ) : ℂ)) atTop (𝓝 0) := by
     simpa only [Function.comp_def, one_div, Complex.ofReal_zero] using
       (Complex.continuous_ofReal.tendsto (0 : ℝ)).comp (tendsto_inv_atTop_zero.comp shift_atTop)
-  have hb := (tendsto_polylogSeries_order_atTop hn).comp shift_atTop
-  have hpow := hb.cpow he hs
-  have hre := (Complex.continuous_re.tendsto ((z ^ k) ^ (0 : ℂ))).comp hpow
-  simpa only [rootValue, Function.comp_def, Complex.cpow_zero, Complex.one_re] using
-    hre.div_const (k : ℝ)
+  have hb : Tendsto (fun s : ℝ => polylogSeries (s + 1) (z ^ k)) atTop (𝓝 (z ^ k)) :=
+    (tendsto_polylogSeries_order_atTop hn).comp shift_atTop
+  have hpow : Tendsto
+      (fun s : ℝ => (polylogSeries (s + 1) (z ^ k)) ^ ((1 / (s + 1) : ℝ) : ℂ))
+      atTop (𝓝 (1 : ℂ)) := by
+    simpa only [Complex.cpow_zero] using hb.cpow he hs
+  have hre : Tendsto
+      (fun s : ℝ => ((polylogSeries (s + 1) (z ^ k)) ^ ((1 / (s + 1) : ℝ) : ℂ)).re)
+      atTop (𝓝 (1 : ℝ)) := (Complex.continuous_re.tendsto (1 : ℂ)).comp hpow
+  change Tendsto (fun s : ℝ => ((polylogSeries (s + 1) (z ^ k)) ^
+    ((1 / (s + 1) : ℝ) : ℂ)).re / (k : ℝ)) atTop (𝓝 (1 / (k : ℝ)))
+  exact hre.div_const (k : ℝ)
 
 /-- The actual two boundary functions in the question have limiting difference 2/3. -/
 theorem boundary_difference_limit :
@@ -357,7 +368,9 @@ private theorem continuousAt_re_cpow_real {f : ℝ → ℂ} {e : ℝ → ℝ} {s
       exact Complex.continuousAt_cpow_zero_of_re_pos (by simpa using hp)
     have hpair : ContinuousAt (fun x => (f x, (e x : ℂ))) s :=
       hf.prodMk (Complex.continuous_ofReal.continuousAt.comp he)
-    exact Complex.continuous_re.continuousAt.comp (hc.comp hpair)
+    have hpow : Tendsto (fun x => f x ^ (e x : ℂ)) (𝓝 s) (𝓝 (f s ^ (e s : ℂ))) :=
+      hc.tendsto.comp hpair.tendsto
+    exact (Complex.continuous_re.tendsto (f s ^ (e s : ℂ))).comp hpow
   · have hn : 0 < ‖f s‖ := norm_pos_iff.mpr hz
     have hratio := (Complex.continuous_re.continuousAt.comp hf).div hf.norm hn.ne'
     have hangle := (Real.continuous_arccos.continuousAt.comp hratio).mul he
@@ -374,10 +387,15 @@ private theorem continuousAt_rootValue {k : ℕ} {z : ℂ} {s : ℝ} (hs : 0 < s
     (hz : ‖z ^ k‖ = 1) : ContinuousAt (rootValue k z) s := by
   have hshift : ContinuousAt (fun x : ℝ => x + 1) s :=
     continuousAt_id.add continuousAt_const
-  have hseries := (continuousAt_polylogSeries_order (a := s + 1) (by linarith) hz).comp hshift
+  have hseries : ContinuousAt (fun x : ℝ => polylogSeries (x + 1) (z ^ k)) s :=
+    (continuousAt_polylogSeries_order (a := s + 1) (by linarith) hz).tendsto.comp hshift.tendsto
   have he : ContinuousAt (fun x : ℝ => 1 / (x + 1)) s :=
     continuousAt_const.div hshift (by linarith)
-  exact (continuousAt_re_cpow_real hseries he (by dsimp; positivity)).div_const (k : ℝ)
+  have hroot := continuousAt_re_cpow_real (f := fun x : ℝ => polylogSeries (x + 1) (z ^ k))
+    (e := fun x : ℝ => 1 / (x + 1)) (s := s) hseries he (by change 0 < 1 / (s + 1); positivity)
+  change ContinuousAt (fun x : ℝ => ((polylogSeries (x + 1) (z ^ k)) ^
+    ((1 / (x + 1) : ℝ) : ℂ)).re / (k : ℝ)) s
+  exact hroot.div_const (k : ℝ)
 
 theorem boundary_difference_continuous :
     ContinuousOn (fun s : ℝ => rootValue 1 omega s - rootValue 3 1 s) (Ioi 0) := by
@@ -451,9 +469,13 @@ private theorem integrable_comp_pos_mul {E : Type*} [NormedAddCommGroup E]
     (f : ℝ → E) {b : ℝ} (hb : 0 < b) :
     Integrable (fun t => f (b * t)) ↔ Integrable f := by
   change Integrable (f ∘ (fun t : ℝ => b * t)) volume ↔ Integrable f volume
-  rw [← (measurableEmbedding_mulLeft₀ hb.ne').integrable_map_iff, Real.map_volume_mul_left hb.ne']
-  exact integrable_smul_measure (ne_of_gt (ENNReal.ofReal_pos.mpr (abs_pos.mpr (inv_ne_zero hb.ne'))))
-    (by finiteness)
+  calc
+    _ ↔ Integrable f (Measure.map (fun t : ℝ => b * t) volume) :=
+      (measurableEmbedding_mulLeft₀ hb.ne').integrable_map_iff.symm
+    _ ↔ _ := by
+      rw [Real.map_volume_mul_left hb.ne']
+      exact integrable_smul_measure
+        (ne_of_gt (ENNReal.ofReal_pos.mpr (abs_pos.mpr (inv_ne_zero hb.ne')))) (by finiteness)
 
 theorem integrableOn_Ioi_mul_sub_iff {E : Type*} [NormedAddCommGroup E]
     (f : ℝ → E) (u : ℝ) {b : ℝ} (hb : 0 < b) :
@@ -474,7 +496,8 @@ theorem integrableOn_Ioi_mul_sub_iff {E : Type*} [NormedAddCommGroup E]
     _ ↔ Integrable ((Ioi 0).indicator f) := by
       rw [hind]
       exact integrable_comp_pos_mul _ hb
-    _ ↔ _ := integrable_indicator_iff measurableSet_Ioi
+    _ ↔ IntegrableOn f (Ioi 0) volume := integrable_indicator_iff measurableSet_Ioi
+  all_goals rfl
 
 /-- The numerator substitution `t = y-u`, with a free argument in the closed disk. -/
 theorem polylog_mellin_shifted {s : ℝ} (hs : 0 < s) {z : ℂ} (hz : ‖z‖ ≤ 1) (u : ℝ) :
@@ -571,6 +594,111 @@ theorem geometry_of_quadrant_coordinates {w z : ℂ}
   have hz : 0 < z.im := lt_of_lt_of_le hwim him
   exact ⟨norm_le_of_quadrant_coordinates hwre hwim.le hre him,
     Complex.arg_nonneg_iff.mpr hz.le, arg_le_of_upper_ratio_le hwim hz hratio⟩
+
+end MO218158
+
+/- MeanGeometry.lean -/
+namespace MO218158
+
+/-- The common positive Mellin prefactor cancels from both slopes. -/
+theorem geometry_of_scaled_means {w z : ℂ} {k A₀ A₁ B₀ B₁ : ℝ}
+    (hk : 0 < k) (hA₀ : 0 ≤ A₀) (hB₀ : 0 < B₀)
+    (hw : w = ⟨-A₀ / k, B₀ / k⟩) (hz : z = ⟨-A₁ / k, B₁ / k⟩)
+    (hA : A₀ ≤ A₁) (hB : B₀ ≤ B₁) (hratio : A₁/B₁ ≤ A₀/B₀) :
+    ‖w‖ ≤ ‖z‖ ∧ 0 ≤ z.arg ∧ z.arg ≤ w.arg := by
+  subst w
+  subst z
+  apply geometry_of_quadrant_coordinates
+  · exact div_nonpos_of_nonpos_of_nonneg (neg_nonpos.mpr hA₀) hk.le
+  · exact div_pos hB₀ hk
+  · change -(-A₀ / k) ≤ -(-A₁ / k)
+    simpa only [neg_div, neg_neg] using div_le_div_of_nonneg_right hA hk.le
+  · exact div_le_div_of_nonneg_right hB hk.le
+  · change -(-A₁ / k) / (B₁ / k) ≤ -(-A₀ / k) / (B₀ / k)
+    have cancel (a b : ℝ) : -(-a / k) / (b / k) = a / b := by
+      by_cases hb : b = 0
+      · simp [hb]
+      · field_simp [hk.ne', hb]
+        <;> ring
+    simpa only [cancel] using hratio
+
+end MO218158
+
+/- OrderTilt.lean -/
+open MeasureTheory
+
+namespace MO218158
+
+variable {α : Type*} [MeasurableSpace α] {μ : Measure α}
+
+private theorem integrate_two_terms {f g p q : α → ℝ} {a b c d : ℝ}
+    (hf : Integrable f μ) (hg : Integrable g μ)
+    (hp : Integrable p μ) (hq : Integrable q μ)
+    (hle : ∀ x, a * f x + b * g x ≤ c * p x + d * q x) :
+    a * (∫ x, f x ∂μ) + b * (∫ x, g x ∂μ) ≤
+      c * (∫ x, p x ∂μ) + d * (∫ x, q x ∂μ) := by
+  have hint : (∫ x, a * f x + b * g x ∂μ) ≤
+      ∫ x, c * p x + d * q x ∂μ :=
+    integral_mono ((hf.const_mul a).add (hg.const_mul b))
+      ((hp.const_mul c).add (hq.const_mul d)) hle
+  simpa only [integral_add (hf.const_mul a) (hg.const_mul b),
+    integral_add (hp.const_mul c) (hq.const_mul d), integral_const_mul] using hint
+
+private theorem integrate_symmetric_pair {a b c d : α → ℝ}
+    (ha : Integrable a μ) (hb : Integrable b μ)
+    (hc : Integrable c μ) (hd : Integrable d μ)
+    (h : ∀ x y, a x * b y + b x * a y ≤ c x * d y + d x * c y) :
+    (∫ x, a x ∂μ) * (∫ x, b x ∂μ) ≤ (∫ x, c x ∂μ) * (∫ x, d x ∂μ) := by
+  have h₁ (x : α) :
+      a x * (∫ y, b y ∂μ) + b x * (∫ y, a y ∂μ) ≤
+      c x * (∫ y, d y ∂μ) + d x * (∫ y, c y ∂μ) :=
+    integrate_two_terms hb ha hd hc (h x)
+  have h₂ := integrate_two_terms (μ := μ) ha hb hc hd
+    (a := ∫ y, b y ∂μ) (b := ∫ y, a y ∂μ)
+    (c := ∫ y, d y ∂μ) (d := ∫ y, c y ∂μ)
+    (fun x => by simpa only [mul_comm] using h₁ x)
+  linarith only [h₂, mul_comm (∫ x, a x ∂μ) (∫ x, b x ∂μ),
+    mul_comm (∫ x, c x ∂μ) (∫ x, d x ∂μ)]
+
+/-- Comparing the means of an increasing observable under two integrable
+densities. The cross-multiplied likelihood-ratio condition also applies where
+the first density vanishes. The base measure may be infinite. -/
+theorem weightedMean_le_of_likelihoodRatio [LinearOrder α] {w₀ w₁ f : α → ℝ}
+    (hw₀ : Integrable w₀ μ) (hw₁ : Integrable w₁ μ)
+    (hf₀ : Integrable (fun x => f x * w₀ x) μ)
+    (hf₁ : Integrable (fun x => f x * w₁ x) μ)
+    (h₀ : 0 < ∫ x, w₀ x ∂μ) (h₁ : 0 < ∫ x, w₁ x ∂μ)
+    (hf : Monotone f)
+    (hr : ∀ ⦃x y⦄, x ≤ y → w₁ x * w₀ y ≤ w₁ y * w₀ x) :
+    (∫ x, f x * w₀ x ∂μ) / (∫ x, w₀ x ∂μ) ≤
+    (∫ x, f x * w₁ x ∂μ) / (∫ x, w₁ x ∂μ) := by
+  apply (div_le_div_iff₀ h₀ h₁).mpr
+  apply integrate_symmetric_pair hf₀ hw₁ hf₁ hw₀
+  intro x y
+  change (f x * w₀ x) * w₁ y + w₁ x * (f y * w₀ y) ≤
+    (f x * w₁ x) * w₀ y + w₀ x * (f y * w₁ y)
+  rcases le_total x y with h | h
+  · nlinarith only [mul_nonneg (sub_nonneg.mpr (hf h)) (sub_nonneg.mpr (hr h))]
+  · nlinarith only [mul_nonneg (sub_nonneg.mpr (hf h)) (sub_nonneg.mpr (hr h))]
+
+/-- Tilting a nonnegative integrable density by an increasing nonnegative
+factor increases the normalized expectation of an increasing observable. -/
+theorem weightedMean_le_of_monotone_tilt [LinearOrder α] {w h f : α → ℝ}
+    (hw : Integrable w μ) (hwh : Integrable (fun x => h x * w x) μ)
+    (hfw : Integrable (fun x => f x * w x) μ)
+    (hfwh : Integrable (fun x => f x * (h x * w x)) μ)
+    (hwpos : 0 < ∫ x, w x ∂μ) (hwhpos : 0 < ∫ x, h x * w x ∂μ)
+    (hw₀ : ∀ x, 0 ≤ w x) (hh₀ : ∀ x, 0 ≤ h x)
+    (hf : Monotone f) (hh : Monotone h) :
+    (∫ x, f x * w x ∂μ) / (∫ x, w x ∂μ) ≤
+    (∫ x, f x * (h x * w x) ∂μ) / (∫ x, h x * w x ∂μ) := by
+  apply weightedMean_le_of_likelihoodRatio hw hwh hfw hfwh hwpos hwhpos hf
+  intro x y hxy
+  change h x * w x * w y ≤ h y * w y * w x
+  calc
+    h x * w x * w y ≤ h y * w x * w y :=
+      mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right (hh hxy) (hw₀ x)) (hw₀ y)
+    _ = h y * w y * w x := by ring
 
 end MO218158
 
@@ -761,6 +889,64 @@ theorem mellinDensity_eq_tilt_mul {s u : ℝ} (hs : 0 < s) (hu : 0 ≤ u) (y : �
 
 end MO218158
 
+/- Pointwise.lean -/
+namespace MO218158
+
+private theorem exp_triple (y : ℝ) : Real.exp (3 * y) = Real.exp y ^ 3 := by
+  rw [show 3 * y = y + y + y by ring, Real.exp_add, Real.exp_add]
+  ring
+
+/-- Remove the common positive scale from the two terms of a Mellin denominator.
+This identity also holds when the unscaled denominator is zero. -/
+private theorem scale_exp_ratio (u y : ℝ) (w : ℂ) :
+    ((Real.exp (-u) : ℂ) * w) /
+        ((Real.exp (y - u) : ℂ) - (Real.exp (-u) : ℂ) * w) =
+      w / ((Real.exp y : ℂ) - w) := by
+  have ht : (Real.exp (y - u) : ℂ) = (Real.exp (-u) : ℂ) * (Real.exp y : ℂ) := by
+    rw [sub_eq_add_neg, add_comm y, Real.exp_add, Complex.ofReal_mul]
+  have hd : (Real.exp (-u) : ℂ) ≠ 0 := by exact_mod_cast (Real.exp_pos (-u)).ne'
+  rw [ht, ← mul_sub]
+  simp [div_eq_mul_inv, mul_inv_rev, hd, mul_comm, mul_left_comm, mul_assoc]
+
+/-- The shifted integrand for the numerator is the common density times the
+Cartesian kernel, before dividing by the denominator's factor of 3^(s+1). -/
+theorem numerator_density_kernel {s u y : ℝ} (hu : 0 ≤ u) (hy : u < y) :
+    (((y - u) ^ s : ℝ) : ℂ) * (((Real.exp (-u) : ℂ) * radialOmega) /
+        ((Real.exp (y - u) : ℂ) - (Real.exp (-u) : ℂ) * radialOmega)) =
+      (mellinDensity s u y : ℂ) *
+        ⟨-kernelA (Real.exp y), kernelB (Real.exp y)⟩ := by
+  have hpos : 0 < y := lt_of_le_of_lt hu hy
+  have hx : 1 < Real.exp y := Real.one_lt_exp_iff.mpr hpos
+  have hd : ((Real.exp y : ℂ) ^ 3 - 1) ≠ 0 := by
+    have h : 0 < Real.exp (3 * y) - 1 :=
+      sub_pos.mpr (Real.one_lt_exp_iff.mpr (by linarith))
+    rw [exp_triple] at h
+    exact_mod_cast h.ne'
+  rw [scale_exp_ratio, mellinDensity, if_pos hy, exp_triple, Complex.ofReal_div,
+    Complex.ofReal_sub, Complex.ofReal_pow, Complex.ofReal_one,
+    ← kernel_coordinates, ← mellin_kernel_cartesian_root hx]
+  field_simp [hd] <;> ring
+
+/-- The change of variables t=3(y-u) makes the denominator integrand a
+constant multiple of precisely the same density. -/
+theorem denominator_density_kernel {s u y : ℝ} (hy : u < y) :
+    3 * ((3 * (y-u)) ^ s *
+      (Real.exp (-(3*u)) / (Real.exp (3*(y-u)) - Real.exp (-(3*u))))) =
+      ((3 : ℝ) ^ (s+1)) * mellinDensity s u y := by
+  have hscale : Real.exp (3*(y-u)) = Real.exp (-(3*u)) * Real.exp (3*y) := by
+    rw [← Real.exp_add]
+    congr 1
+    ring
+  have hden : Real.exp (-(3*u)) ≠ 0 := (Real.exp_pos _).ne'
+  rw [hscale, ← mul_sub_one, Real.mul_rpow (by norm_num) (sub_nonneg.mpr hy.le),
+    mellinDensity, if_pos hy, Real.rpow_add (by norm_num : (0:ℝ) < 3), Real.rpow_one]
+  by_cases hz : Real.exp (3*y) - 1 = 0
+  · simp [hz]
+  · field_simp [hden, hz]
+    <;> ring
+
+end MO218158
+
 /- Mass.lean -/
 open MeasureTheory Set
 
@@ -806,140 +992,113 @@ theorem mellinDensity_kernelB_mass_pos {s u : ℝ} (hu : 0 ≤ u)
 
 end MO218158
 
-/- OrderTilt.lean -/
-open MeasureTheory
-
+/- RayKernels.lean -/
 namespace MO218158
 
-variable {α : Type*} [MeasurableSpace α] {μ : Measure α}
+private noncomputable def rayX (y : ℝ) : ℝ := Real.exp (max y 0)
 
-private theorem integrate_two_terms {f g p q : α → ℝ} {a b c d : ℝ}
-    (hf : Integrable f μ) (hg : Integrable g μ)
-    (hp : Integrable p μ) (hq : Integrable q μ)
-    (hle : ∀ x, a * f x + b * g x ≤ c * p x + d * q x) :
-    a * (∫ x, f x ∂μ) + b * (∫ x, g x ∂μ) ≤
-      c * (∫ x, p x ∂μ) + d * (∫ x, q x ∂μ) := by
-  have hint : (∫ x, a * f x + b * g x ∂μ) ≤
-      ∫ x, c * p x + d * q x ∂μ :=
-    integral_mono ((hf.const_mul a).add (hg.const_mul b))
-      ((hp.const_mul c).add (hq.const_mul d)) hle
-  simpa only [integral_add (hf.const_mul a) (hg.const_mul b),
-    integral_add (hp.const_mul c) (hq.const_mul d), integral_const_mul] using hint
+/-- The two Cartesian coordinates of the kernel, extended constantly to the left of zero. -/
+noncomputable def rayA (y : ℝ) : ℝ := kernelA (rayX y)
+noncomputable def rayB (y : ℝ) : ℝ := kernelB (rayX y)
 
-private theorem integrate_symmetric_pair {a b c d : α → ℝ}
-    (ha : Integrable a μ) (hb : Integrable b μ)
-    (hc : Integrable c μ) (hd : Integrable d μ)
-    (h : ∀ x y, a x * b y + b x * a y ≤ c x * d y + d x * c y) :
-    (∫ x, a x ∂μ) * (∫ x, b x ∂μ) ≤ (∫ x, c x ∂μ) * (∫ x, d x ∂μ) := by
-  have h₁ (x : α) :
-      a x * (∫ y, b y ∂μ) + b x * (∫ y, a y ∂μ) ≤
-      c x * (∫ y, d y ∂μ) + d x * (∫ y, c y ∂μ) :=
-    integrate_two_terms hb ha hd hc (h x)
-  have h₂ := integrate_two_terms (μ := μ) ha hb hc hd
-    (a := ∫ y, b y ∂μ) (b := ∫ y, a y ∂μ)
-    (c := ∫ y, d y ∂μ) (d := ∫ y, c y ∂μ)
-    (fun x => by simpa only [mul_comm] using h₁ x)
-  linarith only [h₂, mul_comm (∫ x, a x ∂μ) (∫ x, b x ∂μ),
-    mul_comm (∫ x, c x ∂μ) (∫ x, d x ∂μ)]
+/-- The continuous extension of the positive-ray ratio A/B; both coordinates vanish at zero. -/
+noncomputable def rayG (y : ℝ) : ℝ := (1 + 2 / rayX y) / Real.sqrt 3
 
-/-- Comparing the means of an increasing observable under two integrable
-densities. The cross-multiplied likelihood-ratio condition also applies where
-the first density vanishes. The base measure may be infinite. -/
-theorem weightedMean_le_of_likelihoodRatio [LinearOrder α] {w₀ w₁ f : α → ℝ}
-    (hw₀ : Integrable w₀ μ) (hw₁ : Integrable w₁ μ)
-    (hf₀ : Integrable (fun x => f x * w₀ x) μ)
-    (hf₁ : Integrable (fun x => f x * w₁ x) μ)
-    (h₀ : 0 < ∫ x, w₀ x ∂μ) (h₁ : 0 < ∫ x, w₁ x ∂μ)
-    (hf : Monotone f)
-    (hr : ∀ ⦃x y⦄, x ≤ y → w₁ x * w₀ y ≤ w₁ y * w₀ x) :
-    (∫ x, f x * w₀ x ∂μ) / (∫ x, w₀ x ∂μ) ≤
-    (∫ x, f x * w₁ x ∂μ) / (∫ x, w₁ x ∂μ) := by
-  apply (div_le_div_iff₀ h₀ h₁).mpr
-  apply integrate_symmetric_pair hf₀ hw₁ hf₁ hw₀
-  intro x y
-  change (f x * w₀ x) * w₁ y + w₁ x * (f y * w₀ y) ≤
-    (f x * w₁ x) * w₀ y + w₀ x * (f y * w₁ y)
-  rcases le_total x y with h | h
-  · nlinarith only [mul_nonneg (sub_nonneg.mpr (hf h)) (sub_nonneg.mpr (hr h))]
-  · nlinarith only [mul_nonneg (sub_nonneg.mpr (hf h)) (sub_nonneg.mpr (hr h))]
+private theorem rayX_pos (y : ℝ) : 0 < rayX y := Real.exp_pos _
 
-/-- Tilting a nonnegative integrable density by an increasing nonnegative
-factor increases the normalized expectation of an increasing observable. -/
-theorem weightedMean_le_of_monotone_tilt [LinearOrder α] {w h f : α → ℝ}
-    (hw : Integrable w μ) (hwh : Integrable (fun x => h x * w x) μ)
-    (hfw : Integrable (fun x => f x * w x) μ)
-    (hfwh : Integrable (fun x => f x * (h x * w x)) μ)
-    (hwpos : 0 < ∫ x, w x ∂μ) (hwhpos : 0 < ∫ x, h x * w x ∂μ)
-    (hw₀ : ∀ x, 0 ≤ w x) (hh₀ : ∀ x, 0 ≤ h x)
-    (hf : Monotone f) (hh : Monotone h) :
-    (∫ x, f x * w x ∂μ) / (∫ x, w x ∂μ) ≤
-    (∫ x, f x * (h x * w x) ∂μ) / (∫ x, h x * w x ∂μ) := by
-  apply weightedMean_le_of_likelihoodRatio hw hwh hfw hfwh hwpos hwhpos hf
+private theorem one_le_rayX (y : ℝ) : 1 ≤ rayX y :=
+  Real.one_le_exp_iff.mpr (le_max_right y 0)
+
+private theorem rayX_monotone : Monotone rayX :=
+  fun _ _ h => Real.exp_le_exp.mpr (max_le_max h le_rfl)
+
+theorem rayA_nonneg (y : ℝ) : 0 ≤ rayA y := by
+  unfold rayA kernelA
+  exact div_nonneg (mul_nonneg (sub_nonneg.mpr (one_le_rayX y))
+    (by linarith [one_le_rayX y])) (by norm_num)
+
+theorem rayB_nonneg (y : ℝ) : 0 ≤ rayB y := by
+  unfold rayB kernelB
+  exact mul_nonneg (by positivity) (mul_nonneg (sub_nonneg.mpr (one_le_rayX y)) (rayX_pos y).le)
+
+theorem rayG_pos (y : ℝ) : 0 < rayG y := by
+  have hx := rayX_pos y
+  unfold rayG
+  positivity
+
+theorem rayA_monotone : Monotone rayA := by
   intro x y hxy
-  change h x * w x * w y ≤ h y * w y * w x
-  calc
-    h x * w x * w y ≤ h y * w x * w y :=
-      mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right (hh hxy) (hw₀ x)) (hw₀ y)
-    _ = h y * w y * w x := by ring
+  have h := rayX_monotone hxy
+  have hsum : rayX x + 2 ≤ rayX y + 2 := by linarith only [h]
+  unfold rayA kernelA
+  exact div_le_div_of_nonneg_right (mul_le_mul (sub_le_sub_right h 1) hsum
+    (by linarith [one_le_rayX x]) (sub_nonneg.mpr (one_le_rayX y))) (by norm_num)
 
-end MO218158
+theorem rayB_monotone : Monotone rayB := by
+  intro x y hxy
+  have h := rayX_monotone hxy
+  unfold rayB kernelB
+  exact mul_le_mul_of_nonneg_left
+    (mul_le_mul (sub_le_sub_right h 1) h (rayX_pos x).le (sub_nonneg.mpr (one_le_rayX y)))
+    (by positivity)
 
-/- Pointwise.lean -/
-namespace MO218158
+theorem rayG_antitone : Antitone rayG := by
+  intro x y hxy
+  have h : 2 / rayX y ≤ 2 / rayX x := by
+    apply (div_le_div_iff₀ (rayX_pos y) (rayX_pos x)).2
+    linarith only [rayX_monotone hxy]
+  have hsum : 1 + 2 / rayX y ≤ 1 + 2 / rayX x := by linarith only [h]
+  exact div_le_div_of_nonneg_right hsum (Real.sqrt_nonneg _)
 
-private theorem exp_triple (y : ℝ) : Real.exp (3 * y) = Real.exp y ^ 3 := by
-  rw [show 3 * y = y + y + y by ring, Real.exp_add, Real.exp_add]
-  ring
+theorem rayB_mul_rayG (y : ℝ) : rayB y * rayG y = rayA y := by
+  unfold rayA rayB rayG kernelA kernelB
+  field_simp [(rayX_pos y).ne', (by positivity : 0 < Real.sqrt 3).ne'] <;> ring
 
-/-- Remove the common positive scale from the two terms of a Mellin denominator.
-This identity also holds when the unscaled denominator is zero. -/
-private theorem scale_exp_ratio (u y : ℝ) (w : ℂ) :
-    ((Real.exp (-u) : ℂ) * w) /
-        ((Real.exp (y - u) : ℂ) - (Real.exp (-u) : ℂ) * w) =
-      w / ((Real.exp y : ℂ) - w) := by
-  have ht : (Real.exp (y - u) : ℂ) = (Real.exp (-u) : ℂ) * (Real.exp y : ℂ) := by
-    rw [sub_eq_add_neg, add_comm y, Real.exp_add, Complex.ofReal_mul]
-  have hd : (Real.exp (-u) : ℂ) ≠ 0 := by exact_mod_cast (Real.exp_pos (-u)).ne'
-  rw [ht, ← mul_sub]
-  simp [div_eq_mul_inv, mul_inv_rev, hd, mul_comm, mul_left_comm, mul_assoc]
+theorem rayA_of_nonpos {y : ℝ} (hy : y ≤ 0) : rayA y = 0 := by
+  simp [rayA, rayX, max_eq_right hy, kernelA]
 
-/-- The shifted integrand for the numerator is the common density times the
-Cartesian kernel, before dividing by the denominator's factor of 3^(s+1). -/
-theorem numerator_density_kernel {s u y : ℝ} (hu : 0 ≤ u) (hy : u < y) :
-    (((y - u) ^ s : ℝ) : ℂ) * (((Real.exp (-u) : ℂ) * radialOmega) /
-        ((Real.exp (y - u) : ℂ) - (Real.exp (-u) : ℂ) * radialOmega)) =
-      (mellinDensity s u y : ℂ) *
-        ⟨-kernelA (Real.exp y), kernelB (Real.exp y)⟩ := by
-  have hpos : 0 < y := lt_of_le_of_lt hu hy
-  have hx : 1 < Real.exp y := Real.one_lt_exp_iff.mpr hpos
-  have hd : ((Real.exp y : ℂ) ^ 3 - 1) ≠ 0 := by
-    have h : 0 < Real.exp (3 * y) - 1 :=
-      sub_pos.mpr (Real.one_lt_exp_iff.mpr (by linarith))
-    rw [exp_triple] at h
-    exact_mod_cast h.ne'
-  rw [scale_exp_ratio, mellinDensity, if_pos hy, exp_triple, Complex.ofReal_div,
-    Complex.ofReal_sub, Complex.ofReal_pow, Complex.ofReal_one,
-    ← kernel_coordinates, ← mellin_kernel_cartesian_root hx]
-  field_simp only [hd]
-  <;> ring
+theorem rayB_of_nonpos {y : ℝ} (hy : y ≤ 0) : rayB y = 0 := by
+  simp [rayB, rayX, max_eq_right hy, kernelB]
 
-/-- The change of variables t=3(y-u) makes the denominator integrand a
-constant multiple of precisely the same density. -/
-theorem denominator_density_kernel {s u y : ℝ} (hy : u < y) :
-    3 * ((3 * (y-u)) ^ s *
-      (Real.exp (-(3*u)) / (Real.exp (3*(y-u)) - Real.exp (-(3*u))))) =
-      ((3 : ℝ) ^ (s+1)) * mellinDensity s u y := by
-  have hscale : Real.exp (3*(y-u)) = Real.exp (-(3*u)) * Real.exp (3*y) := by
-    rw [← Real.exp_add]
-    congr 1
-    ring
-  have hden : Real.exp (-(3*u)) ≠ 0 := (Real.exp_pos _).ne'
-  rw [hscale, ← mul_sub_one, Real.mul_rpow (by norm_num) (sub_nonneg.mpr hy.le),
-    mellinDensity, if_pos hy, Real.rpow_add (by norm_num : (0:ℝ) < 3), Real.rpow_one]
-  by_cases hz : Real.exp (3*y) - 1 = 0
-  · simp [hz]
-  · field_simp [hden, hz]
-    <;> ring
+theorem rayG_of_nonpos {y : ℝ} (hy : y ≤ 0) : rayG y = 3 / Real.sqrt 3 := by
+  norm_num [rayG, rayX, max_eq_right hy]
+
+theorem rayA_of_pos {y : ℝ} (hy : 0 < y) : rayA y = kernelA (Real.exp y) := by
+  simp only [rayA, rayX, max_eq_left hy.le]
+
+theorem rayB_of_pos {y : ℝ} (hy : 0 < y) : rayB y = kernelB (Real.exp y) := by
+  simp only [rayB, rayX, max_eq_left hy.le]
+
+theorem rayG_of_pos {y : ℝ} (hy : 0 < y) :
+    rayG y = (1 + 2 / Real.exp y) / Real.sqrt 3 := by
+  simp only [rayG, rayX, max_eq_left hy.le]
+
+theorem rayG_eq_kernel_ratio {y : ℝ} (hy : 0 < y) :
+    rayG y = kernelA (Real.exp y) / kernelB (Real.exp y) := by
+  rw [rayG_of_pos hy, kernel_ratio (Real.one_lt_exp_iff.mpr hy)]
+  field_simp [(Real.exp_pos y).ne', (by positivity : 0 < Real.sqrt 3).ne'] <;> ring
+
+theorem ray_kernels_on_density_support {s u y : ℝ} (hu : 0 ≤ u)
+    (hy : y ∈ Function.support (mellinDensity s u)) :
+    rayA y = kernelA (Real.exp y) ∧ rayB y = kernelB (Real.exp y) ∧
+    rayG y = kernelA (Real.exp y) / kernelB (Real.exp y) := by
+  have h : u < y := by
+    by_contra h
+    exact hy (by simp [mellinDensity, h])
+  have hpos := lt_of_le_of_lt hu h
+  exact ⟨rayA_of_pos hpos, rayB_of_pos hpos, rayG_eq_kernel_ratio hpos⟩
+
+theorem density_mul_rayA {s u : ℝ} (hu : 0 ≤ u) (y : ℝ) :
+    mellinDensity s u y * rayA y = mellinDensity s u y * kernelA (Real.exp y) := by
+  by_cases h : mellinDensity s u y = 0
+  · simp [h]
+  · rw [(ray_kernels_on_density_support hu h).1]
+
+theorem density_mul_rayB {s u : ℝ} (hu : 0 ≤ u) (y : ℝ) :
+    mellinDensity s u y * rayB y = mellinDensity s u y * kernelB (Real.exp y) := by
+  by_cases h : mellinDensity s u y = 0
+  · simp [h]
+  · rw [(ray_kernels_on_density_support hu h).2.1]
 
 end MO218158
 
@@ -982,8 +1141,7 @@ theorem normalized_gt_iff {w : ℂ} {d a : ℝ} (hd : 0 < d) :
   · intro h
     linarith only [mul_lt_mul_of_pos_left h hp]
   · intro h
-    apply (mul_lt_mul_left hp).mp
-    linarith only [h]
+    exact (mul_lt_mul_left hp).mp (by linarith only [h])
 
 end MO218158
 
@@ -1069,111 +1227,366 @@ theorem radial_dominance_of_comparisons {c s r : ℝ} (hc : 0 < c)
 
 end MO218158
 
-/- RayKernels.lean -/
+/- RatioIntegral.lean -/
+open MeasureTheory Set
+
 namespace MO218158
 
-private noncomputable def rayX (y : ℝ) : ℝ := Real.exp (max y 0)
+open OMA.S_mo_218158
 
-/-- The two Cartesian coordinates of the kernel, extended constantly to the left of zero. -/
-noncomputable def rayA (y : ℝ) : ℝ := kernelA (rayX y)
-noncomputable def rayB (y : ℝ) : ℝ := kernelB (rayX y)
+private theorem integral_ray_eq_full {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
+    {u : ℝ} {f g : ℝ → E} (hin : ∀ y, u < y → f y = g y)
+    (hout : ∀ y, y ≤ u → g y = 0) : (∫ y in Ioi u, f y) = ∫ y, g y := by
+  classical
+  rw [← integral_indicator measurableSet_Ioi]
+  apply integral_congr_ae
+  filter_upwards [] with y
+  by_cases h : u < y
+  · simpa [Set.indicator, h] using hin y h
+  · simp [Set.indicator, h, hout y (le_of_not_gt h)]
 
-/-- The continuous extension of the positive-ray ratio A/B; both coordinates vanish at zero. -/
-noncomputable def rayG (y : ℝ) : ℝ := (1 + 2 / rayX y) / Real.sqrt 3
+/-- Gamma times the numerator has the two (unnormalized) kernel moments
+as its negative real and positive imaginary coordinates. -/
+theorem gamma_numerator_coordinates {s u : ℝ} (hs : 0 < s) (hu : 0 ≤ u)
+    (hA : Integrable (fun y => mellinDensity s u y * rayA y))
+    (hB : Integrable (fun y => mellinDensity s u y * rayB y)) :
+    (Real.Gamma (s + 1) : ℂ) * polylogSeries (s + 1) ((Real.exp (-u) : ℂ) * omega) =
+      ⟨-(∫ y, mellinDensity s u y * rayA y), ∫ y, mellinDensity s u y * rayB y⟩ := by
+  let a := fun y => mellinDensity s u y * rayA y
+  let b := fun y => mellinDensity s u y * rayB y
+  let z := (Real.exp (-u) : ℂ) * omega
+  have hn := (radial_mellin_common_domain hs hu).1
+  change (Real.Gamma (s + 1) : ℂ) * polylogSeries (s + 1) z =
+    ⟨-(∫ y, a y), ∫ y, b y⟩
+  calc
+    _ = ∫ y in Ioi u, (((y - u) ^ s : ℝ) : ℂ) * (z / ((Real.exp (y - u) : ℂ) - z)) := hn
+    _ = ∫ y : ℝ, ((-(a y) : ℝ) : ℂ) + (b y : ℂ) * Complex.I := by
+      apply integral_ray_eq_full
+      · intro y hy
+        have hyp := lt_of_le_of_lt hu hy
+        change (((y - u) ^ s : ℝ) : ℂ) * (((Real.exp (-u) : ℂ) * omega) /
+            ((Real.exp (y - u) : ℂ) - (Real.exp (-u) : ℂ) * omega)) = _
+        rw [show omega = radialOmega from exp_two_pi_I_div_three, numerator_density_kernel hu hy]
+        dsimp only [a, b]
+        rw [rayA_of_pos hyp, rayB_of_pos hyp]
+        apply Complex.ext <;> simp [Complex.mul_re, Complex.mul_im] <;> ring
+      · intro y hy
+        simp [a, b, mellinDensity, not_lt_of_ge hy]
+    _ = ((-(∫ y, a y) : ℝ) : ℂ) + ((∫ y, b y : ℝ) : ℂ) * Complex.I := by
+      have ha : Integrable (fun y => ((-(a y) : ℝ) : ℂ)) := Integrable.ofReal hA.neg
+      have hb : Integrable (fun y => (b y : ℂ) * Complex.I) :=
+        (Integrable.ofReal hB).mul_const _
+      rw [integral_add ha hb, integral_mul_const, integral_complex_ofReal,
+        integral_complex_ofReal, integral_neg]
+    _ = _ := by apply Complex.ext <;> simp
 
-private theorem rayX_pos (y : ℝ) : 0 < rayX y := Real.exp_pos _
+/-- The change of scale in the denominator contributes exactly 3^(s+1). -/
+theorem gamma_denominator_mass {s u : ℝ} (hs : 0 < s) (hu : 0 ≤ u) :
+    (Real.Gamma (s + 1) : ℂ) * polylogSeries (s + 1) (Real.exp (-(3 * u)) : ℂ) =
+      ((((3 : ℝ) ^ (s + 1)) * (∫ y, mellinDensity s u y) : ℝ) : ℂ) := by
+  let v : ℂ := Real.exp (-(3 * u))
+  let f : ℝ → ℂ := fun y => (((3 * (y-u)) ^ s : ℝ) : ℂ) *
+    (v / ((Real.exp (3 * (y-u)) : ℂ) - v))
+  have hd := (radial_mellin_common_domain hs hu).2
+  calc
+    _ = 3 * ∫ y in Ioi u, f y := hd
+    _ = ∫ y in Ioi u, 3 * f y := (integral_const_mul _ _).symm
+    _ = ∫ y : ℝ, ((((3 : ℝ) ^ (s+1)) * mellinDensity s u y : ℝ) : ℂ) := by
+      apply integral_ray_eq_full
+      · intro y hy
+        simpa only [f, v, Complex.ofReal_mul, Complex.ofReal_div, Complex.ofReal_sub,
+          Complex.ofReal_ofNat] using congrArg Complex.ofReal (denominator_density_kernel (s := s) hy)
+      · intro y hy
+        simp [mellinDensity, not_lt_of_ge hy]
+    _ = _ := by rw [integral_complex_ofReal, integral_const_mul]
 
-private theorem one_le_rayX (y : ℝ) : 1 ≤ rayX y :=
-  Real.one_le_exp_iff.mpr (le_max_right y 0)
+private theorem ray_cube_exp (u : ℝ) :
+    ((Real.exp (-u) : ℂ) * omega) ^ 3 = (Real.exp (-(3*u)) : ℂ) := by
+  have h : Real.exp (-u) ^ 3 = Real.exp (-(3*u)) := by
+    rw [show -(3*u) = -u + -u + -u by ring, Real.exp_add, Real.exp_add]
+    ring
+  simpa only [mul_pow, omega_cubed, mul_one, Complex.ofReal_pow] using congrArg Complex.ofReal h
 
-private theorem rayX_monotone : Monotone rayX :=
-  fun _ _ h => Real.exp_le_exp.mpr (max_le_max h le_rfl)
+/-- Normalized Mellin coordinates of the actual polylogarithm quotient. -/
+theorem radialQuotient_eq_integral_coordinates {s u : ℝ} (hs : 0 < s) (hu : 0 ≤ u)
+    (hw : Integrable (mellinDensity s u))
+    (hA : Integrable (fun y => mellinDensity s u y * rayA y))
+    (hB : Integrable (fun y => mellinDensity s u y * rayB y)) :
+    radialQuotient (s + 1) (Real.exp (-u)) =
+      ⟨-(∫ y, mellinDensity s u y * rayA y) /
+          ((3 : ℝ) ^ (s + 1) * ∫ y, mellinDensity s u y),
+        (∫ y, mellinDensity s u y * rayB y) /
+          ((3 : ℝ) ^ (s + 1) * ∫ y, mellinDensity s u y)⟩ := by
+  let d := (3 : ℝ) ^ (s + 1) * ∫ y, mellinDensity s u y
+  let a := ∫ y, mellinDensity s u y * rayA y
+  let b := ∫ y, mellinDensity s u y * rayB y
+  let g : ℂ := Real.Gamma (s + 1)
+  let n := polylogSeries (s + 1) ((Real.exp (-u) : ℂ) * omega)
+  let v := polylogSeries (s + 1) (Real.exp (-(3*u)) : ℂ)
+  have hg : g ≠ 0 := by
+    dsimp [g]
+    exact_mod_cast (Real.Gamma_pos_of_pos (by linarith : 0 < s + 1)).ne'
+  have hd : 0 < d := mul_pos (Real.rpow_pos_of_pos (by norm_num) _) (mellinDensity_mass_pos hu hw)
+  have hdc : (d : ℂ) ≠ 0 := by exact_mod_cast hd.ne'
+  have hn : g * n = ⟨-a, b⟩ := gamma_numerator_coordinates hs hu hA hB
+  have hv : g * v = (d : ℂ) := gamma_denominator_mass hs hu
+  change radialQuotient (s + 1) (Real.exp (-u)) = ⟨-a / d, b / d⟩
+  calc
+    _ = n / v := by rw [radialQuotient, ray_cube_exp]
+    _ = (g * n) / (g * v) := (mul_div_mul_left n v hg).symm
+    _ = _ := by
+      rw [hn, hv]
+      apply (div_eq_iff hdc).2
+      apply Complex.ext <;> simp [Complex.mul_re, Complex.mul_im, hd.ne']
 
-theorem rayA_nonneg (y : ℝ) : 0 ≤ rayA y := by
-  unfold rayA kernelA
-  exact div_nonneg (mul_nonneg (sub_nonneg.mpr (one_le_rayX y))
-    (by linarith [one_le_rayX y])) (by norm_num)
+end MO218158
 
-theorem rayB_nonneg (y : ℝ) : 0 ≤ rayB y := by
-  unfold rayB kernelB
-  exact mul_nonneg (by positivity) (mul_nonneg (sub_nonneg.mpr (one_le_rayX y)) (rayX_pos y).le)
+/- MellinIntegrable.lean -/
+open MeasureTheory Set
+open scoped ENNReal
 
-theorem rayG_pos (y : ℝ) : 0 < rayG y := by
-  have hx := rayX_pos y
-  unfold rayG
-  positivity
+namespace MO218158
 
-theorem rayA_monotone : Monotone rayA := by
-  intro x y hxy
-  have h := rayX_monotone hxy
-  unfold rayA kernelA
-  exact div_le_div_of_nonneg_right (mul_le_mul (sub_le_sub_right h 1) (add_le_add_right h 2)
-    (by linarith [one_le_rayX x]) (sub_nonneg.mpr (one_le_rayX y))) (by norm_num)
+/-- Tonelli bounds the norm of the closed-form Mellin kernel by the sum of
+the integrated norms of the series terms, including at the unit circle. -/
+theorem mellinKernel_integrableOn {s : ℝ} (hs : 0 < s) {z : ℂ} (hz : ‖z‖ ≤ 1) :
+    IntegrableOn (fun x : ℝ => ((x ^ s : ℝ) : ℂ) * (z / ((Real.exp x : ℂ) - z))) (Ioi 0) := by
+  let K := fun x : ℝ => ((x ^ s : ℝ) : ℂ) * (z / ((Real.exp x : ℂ) - z))
+  let μ : Measure ℝ := volume.restrict (Ioi 0)
+  let F := mellinTerm s z
+  have hi (n : ℕ) : Integrable (F n) μ := mellinTerm_integrable (by linarith) z n
+  have hsum : Summable (fun n : ℕ => ∫ x, ‖F n x‖ ∂μ) :=
+    mellinTerm_summable_integral_norm hs hz
+  have hnon (n : ℕ) : 0 ≤ ∫ x, ‖F n x‖ ∂μ := integral_nonneg fun x => norm_nonneg _
+  have hK : Measurable K := by dsimp [K]; fun_prop
+  change Integrable K μ
+  refine ⟨hK.aestronglyMeasurable, ?_⟩
+  change (∫⁻ x, ‖K x‖ₑ ∂μ) < ⊤
+  have hray : ∀ᵐ x ∂μ, x ∈ Ioi (0 : ℝ) := ae_restrict_mem measurableSet_Ioi
+  calc
+    _ ≤ ∫⁻ x, ∑' n, ‖F n x‖ₑ ∂μ := by
+      apply lintegral_mono_ae
+      filter_upwards [hray] with x hx
+      have h : (∑' n, F n x) = K x := mellinTerm_tsum (s := s) hx hz
+      rw [← h]
+      exact enorm_tsum_le_tsum_enorm
+    _ = ∑' n, ∫⁻ x, ‖F n x‖ₑ ∂μ :=
+      lintegral_tsum (fun n => (hi n).aestronglyMeasurable.aemeasurable.enorm)
+    _ = ∑' n, ENNReal.ofReal (∫ x, ‖F n x‖ ∂μ) :=
+      tsum_congr fun n => (ofReal_integral_norm_eq_lintegral_enorm (hi n)).symm
+    _ = ENNReal.ofReal (∑' n, ∫ x, ‖F n x‖ ∂μ) :=
+      (ENNReal.ofReal_tsum_of_nonneg hnon hsum).symm
+    _ < ⊤ := ENNReal.ofReal_lt_top
 
-theorem rayB_monotone : Monotone rayB := by
-  intro x y hxy
-  have h := rayX_monotone hxy
-  unfold rayB kernelB
-  exact mul_le_mul_of_nonneg_left
-    (mul_le_mul (sub_le_sub_right h 1) h (rayX_pos x).le (sub_nonneg.mpr (one_le_rayX y)))
-    (by positivity)
+end MO218158
 
-theorem rayG_antitone : Antitone rayG := by
-  intro x y hxy
-  have h : 2 / rayX y ≤ 2 / rayX x := by
-    apply (div_le_div_iff₀ (rayX_pos y) (rayX_pos x)).2
-    linarith only [rayX_monotone hxy]
-  exact div_le_div_of_nonneg_right (add_le_add_left h 1) (Real.sqrt_nonneg _)
+/- WeightedIntegrability.lean -/
+open MeasureTheory Set
 
-theorem rayB_mul_rayG (y : ℝ) : rayB y * rayG y = rayA y := by
-  unfold rayA rayB rayG kernelA kernelB
-  field_simp [(rayX_pos y).ne', (by positivity : 0 < Real.sqrt 3).ne'] <;> ring
+namespace MO218158
 
-theorem rayA_of_nonpos {y : ℝ} (hy : y ≤ 0) : rayA y = 0 := by
-  simp [rayA, rayX, max_eq_right hy, kernelA]
+private theorem integrable_of_vanishes_below {f : ℝ → ℝ} {u : ℝ}
+    (hint : IntegrableOn f (Ioi u)) (hzero : ∀ y, y ≤ u → f y = 0) : Integrable f := by
+  classical
+  have heq : (Ioi u).indicator f = f := by
+    funext y
+    by_cases hy : u < y
+    · exact Set.indicator_of_mem (show y ∈ Ioi u from hy) f
+    · simp [Set.indicator, hy, hzero y (le_of_not_gt hy)]
+  simpa only [heq] using (integrable_indicator_iff measurableSet_Ioi).2 hint
 
-theorem rayB_of_nonpos {y : ℝ} (hy : y ≤ 0) : rayB y = 0 := by
-  simp [rayB, rayX, max_eq_right hy, kernelB]
+/-- The tripled, positive-real Mellin kernel gives an integrable density on the entire line. -/
+theorem mellinDensity_integrable {s u : ℝ} (hs : 0 < s) (hu : 0 ≤ u) :
+    Integrable (mellinDensity s u) := by
+  let v := Real.exp (-(3 * u))
+  let F : ℝ → ℝ := fun t => t ^ s * (v / (Real.exp t - v))
+  have hv : ‖(v : ℂ)‖ ≤ 1 := by
+    rw [Complex.norm_of_nonneg (Real.exp_pos _).le]
+    exact Real.exp_le_one_iff.mpr (by linarith)
+  have hF : IntegrableOn F (Ioi 0) := by
+    refine (mellinKernel_integrableOn hs hv).re.congr_fun ?_ measurableSet_Ioi
+    intro t _
+    change (((t ^ s : ℝ) : ℂ) * ((v : ℂ) / ((Real.exp t : ℂ) - (v : ℂ)))).re =
+      t ^ s * (v / (Real.exp t - v))
+    rw [← Complex.ofReal_sub, ← Complex.ofReal_div, ← Complex.ofReal_mul, Complex.ofReal_re]
+  have hshift : IntegrableOn (fun y : ℝ => F (3 * (y - u))) (Ioi u) :=
+    (integrableOn_Ioi_mul_sub_iff F u (show (0 : ℝ) < 3 by norm_num)).2 hF
+  let d : ℝ := (3 : ℝ) ^ (s + 1)
+  have hd : d ≠ 0 := (Real.rpow_pos_of_pos (by norm_num : (0 : ℝ) < 3) _).ne'
+  have hscaled : IntegrableOn (fun y : ℝ => (3 / d) * F (3 * (y - u))) (Ioi u) :=
+    Integrable.const_mul hshift _
+  apply integrable_of_vanishes_below (u := u)
+  · refine hscaled.congr_fun ?_ measurableSet_Ioi
+    intro y hy
+    have h : 3 * F (3 * (y - u)) = d * mellinDensity s u y :=
+      denominator_density_kernel (s := s) hy
+    calc
+      (3 / d) * F (3 * (y - u)) = d⁻¹ * (3 * F (3 * (y - u))) := by
+        rw [div_eq_mul_inv]
+        ring
+      _ = mellinDensity s u y := by rw [h, ← mul_assoc, inv_mul_cancel₀ hd, one_mul]
+  · intro y hy
+    simp [mellinDensity, not_lt.mpr hy]
 
-theorem rayG_of_nonpos {y : ℝ} (hy : y ≤ 0) : rayG y = 3 / Real.sqrt 3 := by
-  norm_num [rayG, rayX, max_eq_right hy]
+/-- The real and imaginary projections of the shifted numerator give the two
+integrable coordinate moments, including their zero extension off the ray. -/
+theorem mellinDensity_ray_integrable {s u : ℝ} (hs : 0 < s) (hu : 0 ≤ u) :
+    Integrable (fun y => mellinDensity s u y * rayA y) ∧
+    Integrable (fun y => mellinDensity s u y * rayB y) := by
+  let z : ℂ := (Real.exp (-u) : ℂ) * radialOmega
+  let F : ℝ → ℂ := fun t => ((t ^ s : ℝ) : ℂ) * (z / ((Real.exp t : ℂ) - z))
+  have hroot : ‖radialOmega‖ = 1 := by
+    rw [← exp_two_pi_I_div_three]
+    exact omega_norm
+  have hz : ‖z‖ ≤ 1 := by
+    change ‖(Real.exp (-u) : ℂ) * radialOmega‖ ≤ 1
+    rw [norm_mul, hroot, mul_one, Complex.norm_of_nonneg (Real.exp_pos _).le]
+    exact Real.exp_le_one_iff.mpr (by linarith)
+  have hF : IntegrableOn (fun y : ℝ => F (y - u)) (Ioi u) :=
+    (integrableOn_Ioi_sub_iff F u).2 (mellinKernel_integrableOn hs hz)
+  let K : ℝ → ℂ := fun y => (mellinDensity s u y : ℂ) * (⟨-rayA y, rayB y⟩ : ℂ)
+  have hK : IntegrableOn K (Ioi u) := by
+    refine hF.congr_fun ?_ measurableSet_Ioi
+    intro y hy
+    have hy' : 0 < y := lt_of_le_of_lt hu hy
+    dsimp only [F, z, K]
+    rw [rayA_of_pos hy', rayB_of_pos hy']
+    exact numerator_density_kernel hu hy
+  have hneg : IntegrableOn (fun y => -(K y).re) (Ioi u) := Integrable.neg hK.re
+  constructor
+  · apply integrable_of_vanishes_below (u := u)
+    · refine hneg.congr_fun ?_ measurableSet_Ioi
+      intro y _
+      change -((mellinDensity s u y : ℂ) * (⟨-rayA y, rayB y⟩ : ℂ)).re =
+        mellinDensity s u y * rayA y
+      simp [Complex.mul_re]
+    · intro y hy
+      simp [mellinDensity, not_lt.mpr hy]
+  · apply integrable_of_vanishes_below (u := u)
+    · refine hK.im.congr_fun ?_ measurableSet_Ioi
+      intro y _
+      change ((mellinDensity s u y : ℂ) * (⟨-rayA y, rayB y⟩ : ℂ)).im =
+        mellinDensity s u y * rayB y
+      simp [Complex.mul_im]
+    · intro y hy
+      simp [mellinDensity, not_lt.mpr hy]
 
-theorem rayA_of_pos {y : ℝ} (hy : 0 < y) : rayA y = kernelA (Real.exp y) := by
-  simp only [rayA, rayX, max_eq_left hy.le]
+theorem mellinDensity_weighted_integrable {s u : ℝ} (hs : 0 < s) (hu : 0 ≤ u) :
+    Integrable (mellinDensity s u) ∧
+    Integrable (fun y => mellinDensity s u y * rayA y) ∧
+    Integrable (fun y => mellinDensity s u y * rayB y) :=
+  ⟨mellinDensity_integrable hs hu, mellinDensity_ray_integrable hs hu⟩
 
-theorem rayB_of_pos {y : ℝ} (hy : 0 < y) : rayB y = kernelB (Real.exp y) := by
-  simp only [rayB, rayX, max_eq_left hy.le]
+end MO218158
 
-theorem rayG_of_pos {y : ℝ} (hy : 0 < y) :
-    rayG y = (1 + 2 / Real.exp y) / Real.sqrt 3 := by
-  simp only [rayG, rayX, max_eq_left hy.le]
+/- Finish.lean -/
+open MeasureTheory OMA.S_mo_218158
 
-theorem rayG_eq_kernel_ratio {y : ℝ} (hy : 0 < y) :
-    rayG y = kernelA (Real.exp y) / kernelB (Real.exp y) := by
-  rw [rayG_of_pos hy, kernel_ratio (Real.one_lt_exp_iff.mpr hy)]
-  field_simp [(Real.exp_pos y).ne', (by positivity : 0 < Real.sqrt 3).ne'] <;> ring
+namespace MO218158
 
-theorem ray_kernels_on_density_support {s u y : ℝ} (hu : 0 ≤ u)
-    (hy : y ∈ Function.support (mellinDensity s u)) :
-    rayA y = kernelA (Real.exp y) ∧ rayB y = kernelB (Real.exp y) ∧
-    rayG y = kernelA (Real.exp y) / kernelB (Real.exp y) := by
-  have h : u < y := by
-    by_contra h
-    exact hy (by simp [mellinDensity, h])
-  have hpos := lt_of_le_of_lt hu h
-  exact ⟨rayA_of_pos hpos, rayB_of_pos hpos, rayG_eq_kernel_ratio hpos⟩
+private noncomputable def mass (s u : ℝ) := ∫ y, mellinDensity s u y
+private noncomputable def coord (s u : ℝ) (f : ℝ → ℝ) := ∫ y, f y * mellinDensity s u y
+private noncomputable def mean (s u : ℝ) (f : ℝ → ℝ) := coord s u f / mass s u
 
-theorem density_mul_rayA {s u : ℝ} (hu : 0 ≤ u) (y : ℝ) :
-    mellinDensity s u y * rayA y = mellinDensity s u y * kernelA (Real.exp y) := by
-  by_cases h : mellinDensity s u y = 0
-  · simp [h]
-  · rw [(ray_kernels_on_density_support hu h).1]
+private theorem density_order {s u x y : ℝ} (hs : 0 < s) (hu : 0 ≤ u) (hxy : x ≤ y) :
+    mellinDensity s u x * mellinDensity s 0 y ≤ mellinDensity s u y * mellinDensity s 0 x := by
+  rw [mellinDensity_eq_tilt_mul hs hu x, mellinDensity_eq_tilt_mul hs hu y]
+  have h := mellinTilt_monotone hs.le hu hxy
+  have h' := mul_le_mul_of_nonneg_right h
+    (mul_nonneg (mellinDensity_nonneg le_rfl s x) (mellinDensity_nonneg le_rfl s y))
+  linarith only [h']
 
-theorem density_mul_rayB {s u : ℝ} (hu : 0 ≤ u) (y : ℝ) :
-    mellinDensity s u y * rayB y = mellinDensity s u y * kernelB (Real.exp y) := by
-  by_cases h : mellinDensity s u y = 0
-  · simp [h]
-  · rw [(ray_kernels_on_density_support hu h).2.1]
+private theorem positive_B {s u : ℝ} (hs : 0 < s) (hu : 0 ≤ u) :
+    0 < coord s u rayB := by
+  have hb := (mellinDensity_weighted_integrable hs hu).2.2
+  have h := mellinDensity_kernelB_mass_pos hu (by
+    simpa only [← density_mul_rayB hu] using hb)
+  simpa only [coord, mul_comm (rayB _) _, density_mul_rayB hu] using h
+
+private theorem ray_means_order {s u : ℝ} (hs : 0 < s) (hu : 0 ≤ u) :
+    mean s 0 rayA ≤ mean s u rayA ∧ mean s 0 rayB ≤ mean s u rayB ∧
+    coord s u rayA / coord s u rayB ≤ coord s 0 rayA / coord s 0 rayB := by
+  obtain ⟨hw₀, hA₀, hB₀⟩ := mellinDensity_weighted_integrable hs (show (0:ℝ) ≤ 0 from le_rfl)
+  obtain ⟨hw, hA, hB⟩ := mellinDensity_weighted_integrable hs hu
+  have m₀ := mellinDensity_mass_pos le_rfl hw₀
+  have m := mellinDensity_mass_pos hu hw
+  have inc {f : ℝ → ℝ} (hf : Monotone f)
+      (h₀ : Integrable (fun y => mellinDensity s 0 y * f y))
+      (h₁ : Integrable (fun y => mellinDensity s u y * f y)) :
+      mean s 0 f ≤ mean s u f := by
+    apply weightedMean_le_of_likelihoodRatio hw₀ hw _ _ m₀ m hf (density_order hs hu)
+    · simpa only [mul_comm] using h₀
+    · simpa only [mul_comm] using h₁
+  refine ⟨inc rayA_monotone hA₀ hA, inc rayB_monotone hB₀ hB, ?_⟩
+  let weight (t y : ℝ) := rayB y * mellinDensity s t y
+  have htilted : ∀ ⦃x y : ℝ⦄, x ≤ y → weight u x * weight 0 y ≤ weight u y * weight 0 x := by
+    intro x y hxy
+    have h := mul_le_mul_of_nonneg_left (density_order hs hu hxy)
+      (mul_nonneg (rayB_nonneg x) (rayB_nonneg y))
+    dsimp [weight]
+    linarith only [h]
+  have heq (t y : ℝ) : -rayG y * weight t y = -(rayA y * mellinDensity s t y) := by
+    dsimp [weight]
+    rw [← rayB_mul_rayG y]
+    ring
+  have ht (t : ℝ) (ht : 0 ≤ t) : Integrable (fun y => -rayG y * weight t y) := by
+    simp only [heq]
+    simpa only [mul_comm] using ((mellinDensity_weighted_integrable hs ht).2.1).neg
+  have hc := weightedMean_le_of_likelihoodRatio (w₀ := weight 0) (w₁ := weight u)
+    (f := fun y => -rayG y) (by simpa only [weight, mul_comm] using hB₀)
+    (by simpa only [weight, mul_comm] using hB) (ht 0 le_rfl) (ht u hu)
+    (positive_B hs le_rfl) (positive_B hs hu) (fun _ _ h => neg_le_neg (rayG_antitone h)) htilted
+  simpa only [heq, weight, integral_neg, neg_div, neg_le_neg_iff, coord] using hc
+
+private theorem ray_geometric_order {s u : ℝ} (hs : 0 < s) (hu : 0 ≤ u) :
+    ‖radialQuotient (s+1) 1‖ ≤ ‖radialQuotient (s+1) (Real.exp (-u))‖ ∧
+    0 ≤ (radialQuotient (s+1) (Real.exp (-u))).arg ∧
+    (radialQuotient (s+1) (Real.exp (-u))).arg ≤ (radialQuotient (s+1) 1).arg := by
+  let k := (3:ℝ) ^ (s+1)
+  have hk : 0 < k := Real.rpow_pos_of_pos (by norm_num) _
+  have hm (t : ℝ) (h : 0 ≤ t) : 0 < mass s t :=
+    mellinDensity_mass_pos h (mellinDensity_integrable hs h)
+  have coords (t : ℝ) (h : 0 ≤ t) :
+      radialQuotient (s+1) (Real.exp (-t)) =
+      ⟨-(mean s t rayA) / k, mean s t rayB / k⟩ := by
+    obtain ⟨hw, hA, hB⟩ := mellinDensity_weighted_integrable hs h
+    rw [radialQuotient_eq_integral_coordinates hs h hw hA hB]
+    apply Complex.ext <;> change _ = _
+    all_goals simp only [mean, coord, mass, k, Complex.mk_re, Complex.mk_im,
+      mul_comm (mellinDensity _ _ _) _, div_eq_mul_inv, mul_inv_rev, neg_mul, mul_assoc,
+      mul_comm, mul_left_comm]
+  obtain ⟨hA, hB, hratio⟩ := ray_means_order hs hu
+  have mA : 0 ≤ mean s 0 rayA := div_nonneg
+    (integral_nonneg fun x => mul_nonneg (rayA_nonneg x) (mellinDensity_nonneg le_rfl _ _)) (hm 0 le_rfl).le
+  have mB : 0 < mean s 0 rayB := div_pos (positive_B hs le_rfl) (hm 0 le_rfl)
+  have ratio (t : ℝ) (ht : 0 ≤ t) :
+      mean s t rayA / mean s t rayB = coord s t rayA / coord s t rayB := by
+    unfold mean
+    field_simp [(hm t ht).ne', (positive_B hs ht).ne']
+    <;> ring
+  apply geometry_of_scaled_means hk mA mB _ (coords u hu) hA hB
+  · simpa only [neg_zero, Real.exp_zero] using coords 0 le_rfl
+  · simpa only [ratio u hu, ratio 0 le_rfl] using hratio
+
+/-- The complete implication in the submitted statement. -/
+theorem dominance {c s r : ℝ} (hc : 0 < c)
+    (huniq : ∀ t : ℝ, 0 < t → rootValue 1 omega t = rootValue 3 1 t → t = c)
+    (hcs : c < s) (hr : 0 < r) (hr1 : r < 1) :
+    rootValue 1 ((r : ℂ)*omega) s > rootValue 3 ((r : ℂ)*omega) s := by
+  have hu : 0 ≤ -Real.log r := neg_nonneg.mpr (Real.log_nonpos hr.le hr1.le)
+  have h := ray_geometric_order (lt_trans hc hcs) hu
+  simp only [neg_neg, Real.exp_log hr] at h
+  exact radial_dominance_of_comparisons hc huniq hcs hr hr1 h.1 h.2.1 h.2.2
+
+/-- The proposition copied verbatim from the statement PR, including the crossing equality. -/
+theorem full_statement :
+    ∀ c : ℝ, 0 < c →
+      rootValue 1 omega c = rootValue 3 1 c →
+      (∀ t : ℝ, 0 < t → rootValue 1 omega t = rootValue 3 1 t → t = c) →
+      ∀ s r : ℝ, c < s → 0 < r → r < 1 →
+        rootValue 1 ((r : ℂ) * omega) s > rootValue 3 ((r : ℂ) * omega) s := by
+  intro c hc _ huniq s r hcs hr hr1
+  exact dominance hc huniq hcs hr hr1
 
 end MO218158
 
@@ -1205,6 +1618,9 @@ end MO218158
 #print axioms MO218158.arg_le_of_upper_ratio_le
 #print axioms MO218158.norm_le_of_quadrant_coordinates
 #print axioms MO218158.geometry_of_quadrant_coordinates
+#print axioms MO218158.geometry_of_scaled_means
+#print axioms MO218158.weightedMean_le_of_likelihoodRatio
+#print axioms MO218158.weightedMean_le_of_monotone_tilt
 #print axioms MO218158.exp_two_pi_I_div_three
 #print axioms MO218158.radialOmega_quadratic
 #print axioms MO218158.mellin_kernel_algebra
@@ -1226,19 +1642,11 @@ end MO218158
 #print axioms MO218158.mellinTilt_monotone
 #print axioms MO218158.mellinDensity_nonneg
 #print axioms MO218158.mellinDensity_eq_tilt_mul
+#print axioms MO218158.numerator_density_kernel
+#print axioms MO218158.denominator_density_kernel
 #print axioms MO218158.mellinDensity_pos_of_lt
 #print axioms MO218158.mellinDensity_mass_pos
 #print axioms MO218158.mellinDensity_kernelB_mass_pos
-#print axioms MO218158.weightedMean_le_of_likelihoodRatio
-#print axioms MO218158.weightedMean_le_of_monotone_tilt
-#print axioms MO218158.numerator_density_kernel
-#print axioms MO218158.denominator_density_kernel
-#print axioms MO218158.principal_root_re_le
-#print axioms MO218158.normalized_gt_iff
-#print axioms MO218158.omega_cubed
-#print axioms MO218158.radial_denominator_positive_real
-#print axioms MO218158.normalized_ray_iff
-#print axioms MO218158.radial_dominance_of_comparisons
 #print axioms MO218158.rayA_nonneg
 #print axioms MO218158.rayB_nonneg
 #print axioms MO218158.rayG_pos
@@ -1256,3 +1664,18 @@ end MO218158
 #print axioms MO218158.ray_kernels_on_density_support
 #print axioms MO218158.density_mul_rayA
 #print axioms MO218158.density_mul_rayB
+#print axioms MO218158.principal_root_re_le
+#print axioms MO218158.normalized_gt_iff
+#print axioms MO218158.omega_cubed
+#print axioms MO218158.radial_denominator_positive_real
+#print axioms MO218158.normalized_ray_iff
+#print axioms MO218158.radial_dominance_of_comparisons
+#print axioms MO218158.gamma_numerator_coordinates
+#print axioms MO218158.gamma_denominator_mass
+#print axioms MO218158.radialQuotient_eq_integral_coordinates
+#print axioms MO218158.mellinKernel_integrableOn
+#print axioms MO218158.mellinDensity_integrable
+#print axioms MO218158.mellinDensity_ray_integrable
+#print axioms MO218158.mellinDensity_weighted_integrable
+#print axioms MO218158.dominance
+#print axioms MO218158.full_statement
