@@ -1,6 +1,10 @@
 import OMAStatements.S_mo_252651
 import Mathlib
 
+/-! Explicit super-Gaussian convolution coefficients, after Matthias Ludewig, MathOverflow 252651.
+Credit: @AnkeE347. Source: https://mathoverflow.net/questions/252651
+-/
+
 /- Module Polynomial -/
 namespace MO252651
 
@@ -36,10 +40,10 @@ theorem hasDerivAt_polyEval {n : ℕ} (t : ℝ) (z : Point n)
   | C r =>
     simpa [polyEval, MvPolynomial.pderiv_C] using (hasDerivAt_const u r)
   | add p q hp hq =>
-    simpa only [polyEval, map_add, Pi.add_apply] using hp.add hq
+    simpa only [polyEval, map_add] using hp.fun_add hq
   | mul_X p j hp =>
-    simpa only [polyEval, MvPolynomial.pderiv_mul, map_add, map_mul, Pi.mul_apply]
-      using hp.mul (hX j)
+    simpa only [polyEval, MvPolynomial.pderiv_mul, map_add, map_mul]
+      using hp.fun_mul (hX j)
 
 theorem kernel_eq_exp_polyEval {n : ℕ} (m : ℕ) (t : ℝ) (z : Point n) :
     kernel m t z = Real.exp (polyEval t z (potential n m)) := by
@@ -93,7 +97,8 @@ private theorem betaNat_step (a b : ℕ) :
   push_cast
   have hfac : ((a + b + 1).factorial : ℝ) ≠ 0 := by positivity
   have hsum : (a : ℝ) + b + 1 + 1 ≠ 0 := by positivity
-  field_simp [hfac, hsum] <;> ring
+  field_simp [hfac, hsum]
+  ring
 
 /-- The natural-index beta integral used by the polynomial coefficient sum. -/
 theorem integral_betaNat (a b : ℕ) :
@@ -118,7 +123,8 @@ theorem integral_betaNat (a b : ℕ) :
           ∫ t in (0 : ℝ)..1, t ^ a * (1 - t) ^ b - t ^ (a + 1) * (1 - t) ^ b := by
         apply intervalIntegral.integral_congr
         intro t _
-        rw [pow_succ, pow_succ t a]
+        change t ^ a * (1 - t) ^ (b + 1) = t ^ a * (1 - t) ^ b - t ^ (a + 1) * (1 - t) ^ b
+        rw [pow_succ (1 - t) b, pow_succ t a]
         ring
       _ = (∫ t in (0 : ℝ)..1, t ^ a * (1 - t) ^ b) -
           (∫ t in (0 : ℝ)..1, t ^ (a + 1) * (1 - t) ^ b) :=
@@ -144,7 +150,8 @@ theorem radial_nat_integral (k m : ℕ) (hm : 0 < m) :
     (p := ((2*m : ℕ) : ℝ)) (q := (k : ℝ)) (by positivity) (neg_one_lt_cast k)
   simp only [Real.rpow_natCast] at h
   push_cast at h
-  convert h using 1 <;> ring
+  convert h using 1
+  ring
 
 theorem radial_nat_integrable (k m : ℕ) (hm : 0 < m) :
     IntegrableOn (fun r : ℝ => r ^ k * Real.exp (-(r ^ (2*m)))) (Ioi 0) := by
@@ -162,7 +169,7 @@ theorem gaussian_line_moment (k : ℕ) :
       (integrable_rpow_mul_exp_neg_mul_sq (b := (1:ℝ)) (by norm_num) (s := (k:ℝ)) (neg_one_lt_cast k))
   change (∫ x : ℝ, f x) = _
   have hleft : (∫ x : ℝ in Iic 0, f x) = ∫ x : ℝ in Ioi 0, f (-x) := by
-    simpa using (integral_comp_neg_Ioi 0 f).symm
+    simpa only [neg_zero] using (integral_comp_neg_Ioi 0 f).symm
   rw [← integral_add_compl (s := Ioi (0:ℝ)) measurableSet_Ioi hI, compl_Ioi, hleft]
   by_cases he : Even k
   · rw [if_pos he]
@@ -188,6 +195,8 @@ theorem gaussian_monomial_integrable {n : ℕ} (a : Fin n → ℕ) {b : ℝ} (hb
     Integrable.fintype_prod hline
   apply hp.congr (Filter.Eventually.of_forall ?_)
   intro x
+  change (∏ i, (x i ^ a i * Real.exp (-b * x i ^ 2))) =
+    (∏ i, x i ^ a i) * Real.exp (-b * ∑ i, x i ^ 2)
   rw [Finset.prod_mul_distrib, Finset.mul_sum, Real.exp_sum]
 
 /-- The explicit Cartesian integral separates into line moments. -/
@@ -292,7 +301,7 @@ private theorem polynomial_growth {m n : ℕ} (hm : 0 < m) (t : ℝ) (p : Poly n
       _ ≤ (P * Real.exp (a/2 * energy z ^ m)) * (Q * Real.exp (a/2 * energy z ^ m)) :=
         mul_le_mul (hP z) (hQ z) (norm_nonneg _) (mul_nonneg hp (Real.exp_pos _).le)
       _ = P * Q * (Real.exp (a/2 * energy z ^ m) * Real.exp (a/2 * energy z ^ m)) := by ring
-      _ = _ := by rw [← Real.exp_add]; congr 2 <;> ring
+      _ = _ := by rw [← Real.exp_add]; congr 2; ring
 
 theorem poly_kernel_bounded {n m : ℕ} (hm : 0 < m) {t : ℝ} (ht : 0 < t) (p : Poly n) :
     ∃ C : ℝ, ∀ z : Point n,
@@ -395,7 +404,7 @@ theorem partials_convolution {n m : ℕ} (hm : 0 < m) {t : ℝ}
       ∫ y : Point n, (polyEval t (x-y) (derivativePoly m dirs) * kernel m t (x-y)) *
         kernel m (1-t) y := by
   induction dirs generalizing x with
-  | nil => simp [partials, convolution, derivativePoly, polyEval]
+  | nil => simp [partials, OMA.S_mo_252651.convolution, derivativePoly, polyEval]
   | cons h tail ih =>
     change deriv (fun u : ℝ => partials (convolution m t) tail (x + u • Pi.single h 1)) 0 = _
     simp_rw [ih]
@@ -436,7 +445,7 @@ theorem integral_homogeneous_radial {E : Type*} [NormedAddCommGroup E] [NormedSp
       P x * g ‖(x : E)‖ = G (homeomorphUnitSphereProd E x) := by
     obtain ⟨⟨w,r⟩,rfl⟩ := (homeomorphUnitSphereProd E).symm.surjective x
     simp only [Homeomorph.apply_symm_apply, homeomorphUnitSphereProd_symm_apply_coe,
-      hP, norm_smul, Real.norm_eq_abs, abs_of_pos r.2,
+      hP, norm_smul, Real.norm_eq_abs, abs_of_pos (show 0 < (r : ℝ) from r.2),
       mem_sphere_zero_iff_norm.mp w.2, mul_one, G]
     ring
   have hR :
@@ -448,6 +457,8 @@ theorem integral_homogeneous_radial {E : Type*} [NormedAddCommGroup E] [NormedSp
         (fun x : ℝ => Real.toNNReal (x ^ (Module.finrank ℝ E - 1)) • (x^k * g x))]
       apply setIntegral_congr_fun measurableSet_Ioi
       intro r hr
+      change Real.toNNReal (r ^ (Module.finrank ℝ E - 1)) • (r ^ k * g r) =
+        r ^ (Module.finrank ℝ E - 1 + k) * g r
       rw [NNReal.smul_def, Real.coe_toNNReal _ (pow_nonneg hr.out.le _), smul_eq_mul, pow_add]
       ring
     · exact (measurable_subtype_coe.pow_const _).real_toNNReal
@@ -494,16 +505,16 @@ private theorem transfer_monomial_integral {n : ℕ} (a : Fin n → ℕ) (m : �
   apply integral_congr_ae
   apply Filter.Eventually.of_forall
   intro x
-  change (∏ i, x i ^ a i) * Real.exp (-((∑ i, x i ^ 2) ^ m)) = _
+  change (∏ i, x i ^ a i) * Real.exp (-((∑ i, x i ^ 2) ^ m)) =
+    (∏ i, x i ^ a i) * Real.exp (-(‖x‖ ^ (2*m)))
   rw [← EuclideanSpace.real_norm_sq_eq, pow_mul]
-  rfl
 
 private theorem polar_monomial_value {n : ℕ} (hn : 0 < n) (a : Fin n → ℕ)
     (m : ℕ) (hm : 0 < m) :
     (∫ x : RadialSpace n, monomE a x * Real.exp (-(‖x‖ ^ (2*m)))) =
       (∫ w : sphere (0 : RadialSpace n) 1, monomE a w ∂(volume : Measure (RadialSpace n)).toSphere) *
       (Real.Gamma ((((n : ℝ) + ∑ i, (a i : ℝ)) / (2*(m : ℝ)))) / (2*(m : ℝ))) := by
-  letI : Nonempty (Fin n) := ⟨⟨0,hn⟩⟩
+  let : Nonempty (Fin n) := ⟨⟨0,hn⟩⟩
   have hd : ((n - 1 + ∑ i, a i : ℕ) : ℝ) + 1 = (n : ℝ) + ∑ i, (a i : ℝ) := by
     rw [Nat.cast_add, Nat.cast_sub (by omega : 1 ≤ n), Nat.cast_one, Nat.cast_sum]
     ring
@@ -531,12 +542,11 @@ theorem radial_moment_ratio {n m : ℕ} (hn : 0 < n) (hm : 0 < m) (a : Fin n →
   dsimp only
   rw [div_div]
   field_simp [hΓ, hm']
-  <;> ring
 
 /-- Absolute integrability of every Cartesian monomial against the radial weight. -/
 theorem radial_monomial_integrable {n m : ℕ} (hn : 0 < n) (hm : 0 < m) (a : Fin n → ℕ) :
     Integrable (fun x : Fin n → ℝ => (∏ i, x i ^ a i) * Real.exp (-((∑ i, x i ^ 2)^m))) := by
-  letI : Nonempty (Fin n) := ⟨⟨0,hn⟩⟩
+  let : Nonempty (Fin n) := ⟨⟨0,hn⟩⟩
   let F : (Fin n → ℝ) → ℝ := fun x => (∏ i, x i ^ a i) * Real.exp (-((∑ i, x i ^ 2)^m))
   change Integrable F
   apply ((EuclideanSpace.volume_preserving_symm_measurableEquiv_toLp (Fin n)).integrable_comp_emb
@@ -618,7 +628,7 @@ open scoped BigOperators
 
 private theorem kernel_neg {n : ℕ} (m : ℕ) (t : ℝ) (y : Point n) :
     kernel m t (-y) = kernel m t y := by
-  simp [kernel, Pi.neg_apply, neg_sq]
+  simp [kernel, Pi.neg_apply]
 
 private theorem kernel_mul_complement {n : ℕ} (m : ℕ) (t : ℝ) (y : Point n) :
     kernel m t y * kernel m (1 - t) y = kernel m 1 y := by
@@ -665,6 +675,7 @@ theorem coefficients_formula {n m : ℕ} (hn : 0 < n) (hm : 0 < m)
     _ = ∫ t in (0 : ℝ)..1, ∑ d ∈ p.support, f d t := by
       apply intervalIntegral.integral_congr_Ioo_of_le zero_le_one
       intro t ht
+      change t ^ i * (1 - t) ^ j * partials (convolution m t) dirs 0 = ∑ d ∈ p.support, f d t
       rw [origin_value hn hm dirs ht.1 ht.2, Finset.mul_sum]
       apply Finset.sum_congr rfl
       intro d _
