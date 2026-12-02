@@ -133,19 +133,23 @@ open scoped BigOperators
 
 namespace MO252651
 
+private theorem neg_one_lt_cast (k : ℕ) : (-1 : ℝ) < (k : ℝ) :=
+  lt_of_lt_of_le (by norm_num : (-1 : ℝ) < 0) (Nat.cast_nonneg k)
+
 /-- Integrating a homogeneous monomial in the radial variable. -/
 theorem radial_nat_integral (k m : ℕ) (hm : 0 < m) :
     (∫ r : ℝ in Ioi 0, r ^ k * Real.exp (-(r ^ (2*m)))) =
       Real.Gamma (((k : ℝ) + 1) / (2*(m : ℝ))) / (2*(m : ℝ)) := by
   have h := integral_rpow_mul_exp_neg_rpow
-    (p := ((2*m : ℕ) : ℝ)) (q := (k : ℝ)) (by positivity) (by positivity)
-  simp only [Real.rpow_natCast, Nat.cast_mul, Nat.cast_ofNat] at h
+    (p := ((2*m : ℕ) : ℝ)) (q := (k : ℝ)) (by positivity) (neg_one_lt_cast k)
+  simp only [Real.rpow_natCast] at h
+  push_cast at h
   convert h using 1 <;> ring
 
 theorem radial_nat_integrable (k m : ℕ) (hm : 0 < m) :
     IntegrableOn (fun r : ℝ => r ^ k * Real.exp (-(r ^ (2*m)))) (Ioi 0) := by
   have h := integrableOn_rpow_mul_exp_neg_rpow (s := (k:ℝ)) (p := ((2*m:ℕ):ℝ))
-    (by positivity) (by positivity)
+    (neg_one_lt_cast k) (by positivity)
   simpa only [Real.rpow_natCast] using h
 
 /-- Orthogonality of odd moments, and evaluation of even moments, on the line. -/
@@ -155,7 +159,7 @@ theorem gaussian_line_moment (k : ℕ) :
   let f : ℝ → ℝ := fun x => x ^ k * Real.exp (-(x^2))
   have hI : Integrable f := by
     simpa [f, Real.rpow_natCast] using
-      (integrable_rpow_mul_exp_neg_mul_sq (b := (1:ℝ)) (by norm_num) (s := (k:ℝ)) (by positivity))
+      (integrable_rpow_mul_exp_neg_mul_sq (b := (1:ℝ)) (by norm_num) (s := (k:ℝ)) (neg_one_lt_cast k))
   change (∫ x : ℝ, f x) = _
   have hleft : (∫ x : ℝ in Iic 0, f x) = ∫ x : ℝ in Ioi 0, f (-x) := by
     simpa using (integral_comp_neg_Ioi 0 f).symm
@@ -179,7 +183,7 @@ theorem gaussian_monomial_integrable {n : ℕ} (a : Fin n → ℕ) {b : ℝ} (hb
     Integrable (fun x : Fin n → ℝ => (∏ i, x i ^ a i) * Real.exp (-b * ∑ i, x i ^ 2)) := by
   have hline (i : Fin n) : Integrable (fun x : ℝ => x ^ a i * Real.exp (-b * x ^ 2)) := by
     simpa only [Real.rpow_natCast] using
-      (integrable_rpow_mul_exp_neg_mul_sq hb (s := (a i : ℝ)) (by positivity))
+      (integrable_rpow_mul_exp_neg_mul_sq hb (s := (a i : ℝ)) (neg_one_lt_cast (a i)))
   have hp : Integrable (fun x : Fin n → ℝ => ∏ i, (x i ^ a i * Real.exp (-b*x i^2))) :=
     Integrable.fintype_prod hline
   apply hp.congr (Filter.Eventually.of_forall ?_)
@@ -552,80 +556,136 @@ theorem radial_monomial_integrable {n m : ℕ} (hn : 0 < n) (hm : 0 < m) (a : Fi
     rw [← EuclideanSpace.real_norm_sq_eq, norm_mul, Real.norm_of_nonneg (Real.exp_pos _).le, pow_mul]
     exact mul_le_mul_of_nonneg_right (monomE_bound a x) (Real.exp_pos _).le
 
+open OMA.S_mo_252651
+
+theorem super_moment_integrable {n m : ℕ} (hn : 0 < n) (hm : 0 < m) (a : Fin n → ℕ) :
+    Integrable (fun y : Point n => (∏ h, y h ^ a h) * kernel m 1 y) := by
+  simpa [kernel] using radial_monomial_integrable hn hm a
+
+theorem super_moment {n m : ℕ} (hn : 0 < n) (hm : 0 < m) (a : Fin n → ℕ) :
+    (∫ y : Point n, (∏ h, y h ^ a h) * kernel m 1 y) = moment m a := by
+  simp only [kernel, neg_one_mul]
+  rw [radial_moment_ratio hn hm a, gaussian_monomial_integral]
+  by_cases he : ∀ i, Even (a i) <;> simp [moment, he]
+
 end MO252651
 
-/- Module SublevelScale -/
-namespace OMA.S_mo_252651
+/- Module Expansion -/
+namespace MO252651
 
-open MeasureTheory
+open OMA.S_mo_252651 MeasureTheory
 open scoped BigOperators
 
-noncomputable def coordSquareSum {n : ℕ} (x : Point n) : ℝ := ∑ h, x h ^ 2
+/-- Integrate the polynomial over its finite monomial support. The distinguished
+variable is held at time `t`, and only the spatial variables are integrated. -/
+theorem integral_poly_kernel {n m : ℕ} (t : ℝ) (p : Poly n)
+    (hint : ∀ a : Fin n → ℕ,
+      Integrable (fun y : Point n => (∏ h, y h ^ a h) * kernel m 1 y))
+    (hval : ∀ a : Fin n → ℕ,
+      (∫ y : Point n, (∏ h, y h ^ a h) * kernel m 1 y) = moment m a) :
+    (∫ y : Point n, polyEval t y p * kernel m 1 y) =
+      ∑ d ∈ p.support, (MvPolynomial.coeff d p * t ^ d none) *
+        moment m (fun h => d (some h)) := by
+  classical
+  let term (d : Option (Fin n) →₀ ℕ) (y : Point n) : ℝ :=
+    (MvPolynomial.coeff d p * t ^ d none) *
+      ((∏ h, y h ^ d (some h)) * kernel m 1 y)
+  have split (y : Point n) :
+      polyEval t y p * kernel m 1 y = ∑ d ∈ p.support, term d y := by
+    rw [polyEval, MvPolynomial.eval_eq', Finset.sum_mul]
+    apply Finset.sum_congr rfl
+    intro d _
+    rw [Fintype.prod_option]
+    dsimp only [term, Option.elim]
+    ring
+  have integrable_term (d : Option (Fin n) →₀ ℕ) : Integrable (term d) :=
+    (hint (fun h => d (some h))).const_mul _
+  simp_rw [split]
+  rw [MeasureTheory.integral_finsetSum p.support (fun d _ => integrable_term d)]
+  apply Finset.sum_congr rfl
+  intro d _
+  change (∫ y : Point n, (MvPolynomial.coeff d p * t ^ d none) *
+    ((∏ h, y h ^ d (some h)) * kernel m 1 y)) = _
+  rw [MeasureTheory.integral_const_mul, hval (fun h => d (some h))]
 
-noncomputable def absMonomial {n : ℕ} (a : Fin n → ℕ) (x : Point n) : ℝ :=
-  ∏ h, |x h| ^ a h
+end MO252651
 
-private theorem coordSquareSum_smul {n : ℕ} (r : ℝ) (x : Point n) :
-    coordSquareSum (r • x) = r ^ 2 * coordSquareSum x := by
-  simp only [coordSquareSum, Pi.smul_apply, smul_eq_mul, mul_pow, Finset.mul_sum]
+/- Module Finish -/
+namespace MO252651
 
-private theorem absMonomial_smul {n : ℕ} (a : Fin n → ℕ) {r : ℝ}
-    (hr : 0 ≤ r) (x : Point n) :
-    absMonomial a (r • x) = r ^ (∑ h, a h) * absMonomial a x := by
-  simp only [absMonomial, Pi.smul_apply, smul_eq_mul, abs_mul, abs_of_nonneg hr,
-    mul_pow, Finset.prod_mul_distrib, Finset.prod_pow_eq_pow_sum]
+open MeasureTheory OMA.S_mo_252651
+open scoped BigOperators
 
-private noncomputable def levelWeight {n : ℕ} (a : Fin n → ℕ) (s : ℝ) (x : Point n) : ℝ :=
-  if coordSquareSum x < s then absMonomial a x else 0
+private theorem kernel_neg {n : ℕ} (m : ℕ) (t : ℝ) (y : Point n) :
+    kernel m t (-y) = kernel m t y := by
+  simp [kernel, Pi.neg_apply, neg_sq]
 
-private theorem levelWeight_smul {n : ℕ} (a : Fin n → ℕ) {r : ℝ}
-    (hr : 0 < r) (x : Point n) :
-    levelWeight a (r ^ 2) (r • x) = r ^ (∑ h, a h) * levelWeight a 1 x := by
-  have hpos : 0 < r ^ 2 := pow_pos hr _
-  have hiff : r ^ 2 * coordSquareSum x < r ^ 2 ↔ coordSquareSum x < 1 := by
-    constructor
-    · intro h
-      by_contra! hx
-      have hc := mul_le_mul_of_nonneg_left hx hpos.le
-      rw [mul_one] at hc
-      exact (not_lt_of_ge hc) h
-    · intro hx
-      simpa only [mul_one] using mul_lt_mul_of_pos_left hx hpos
-  by_cases hx : coordSquareSum x < 1 <;>
-    simp [levelWeight, coordSquareSum_smul, absMonomial_smul a hr.le, hiff, hx]
+private theorem kernel_mul_complement {n : ℕ} (m : ℕ) (t : ℝ) (y : Point n) :
+    kernel m t y * kernel m (1 - t) y = kernel m 1 y := by
+  unfold kernel
+  rw [← Real.exp_add]
+  congr 1
+  ring
 
-private theorem levelWeight_integral_sq {n : ℕ} (a : Fin n → ℕ) {r : ℝ} (hr : 0 < r) :
-    (∫ x, levelWeight a (r ^ 2) x) =
-      r ^ (n + ∑ h, a h) * ∫ x, levelWeight a 1 x := by
-  have hscale : r ^ (∑ h, a h) * (∫ x, levelWeight a 1 x) =
-      (r ^ n)⁻¹ * ∫ x, levelWeight a (r ^ 2) x := by
-    simpa only [levelWeight_smul a hr, integral_const_mul, Module.finrank_fin_fun,
-      smul_eq_mul] using
-      (Measure.integral_comp_smul_of_nonneg (volume : Measure (Point n))
-        (levelWeight a (r ^ 2)) r (hR := hr.le))
+/-- Reflection removes the minus sign in the argument of the polynomial. -/
+private theorem origin_value {n m : ℕ} (hn : 0 < n) (hm : 0 < m)
+    (dirs : List (Fin n)) {t : ℝ} (ht : 0 < t) (ht' : t < 1) :
+    partials (convolution m t) dirs 0 =
+      ∑ d ∈ (derivativePoly m dirs).support,
+        (MvPolynomial.coeff d (derivativePoly m dirs) * t ^ d none) *
+          moment m (fun h => d (some h)) := by
+  let p := derivativePoly m dirs
+  rw [partials_convolution hm ht ht']
   calc
-    (∫ x, levelWeight a (r ^ 2) x) =
-        r ^ n * ((r ^ n)⁻¹ * ∫ x, levelWeight a (r ^ 2) x) := by
-      rw [← mul_assoc, mul_inv_cancel₀ (pow_ne_zero _ hr.ne'), one_mul]
-    _ = _ := by rw [← hscale, pow_add, mul_assoc]
+    _ = ∫ y : Point n, polyEval t (-y) p * kernel m 1 (-y) := by
+      apply integral_congr_ae
+      filter_upwards with y
+      simp only [zero_sub, kernel_neg, mul_assoc, kernel_mul_complement, p]
+    _ = ∫ y : Point n, polyEval t y p * kernel m 1 y :=
+      integral_neg_eq_self (fun y : Point n => polyEval t y p * kernel m 1 y) volume
+    _ = _ := integral_poly_kernel t p (super_moment_integrable hn hm) (super_moment hn hm)
 
-/-- The absolute monomial mass below the quadratic level `s` scales as
-`s ^ ((n + totalDegree) / 2)`. Only scaling of Lebesgue measure enters. -/
-theorem weighted_sublevel_scale {n : ℕ} (a : Fin n → ℕ) {s : ℝ} (hs : 0 < s) :
-    (∫ x in {y : Point n | coordSquareSum y < s}, absMonomial a x) =
-      s ^ (((n + ∑ h, a h : ℕ) : ℝ) / 2) *
-        ∫ x in {y : Point n | coordSquareSum y < 1}, absMonomial a x := by
-  have hset (u : ℝ) : MeasurableSet {y : Point n | coordSquareSum y < u} := by
-    exact measurableSet_lt
-      (show Measurable (coordSquareSum (n := n)) by unfold coordSquareSum; fun_prop)
-      measurable_const
-  have hid (u : ℝ) :
-      (∫ x in {y : Point n | coordSquareSum y < u}, absMonomial a x) =
-        ∫ x, levelWeight a u x := by
-    rw [← integral_indicator (hset u)]
-    rfl
-  rw [hid s, hid 1, Real.rpow_div_two_eq_sqrt _ hs.le, Real.rpow_natCast]
-  have h := levelWeight_integral_sq a (Real.sqrt_pos.2 hs)
-  rwa [Real.sq_sqrt hs.le] at h
+/-- Integration in t evaluates each monomial by its beta integral. -/
+theorem coefficients_formula {n m : ℕ} (hn : 0 < n) (hm : 0 < m)
+    (i j : ℕ) (dirs : List (Fin n)) :
+    coefficient m i j dirs = explicitValue m i j dirs := by
+  classical
+  let p := derivativePoly m dirs
+  let coeff (d : Option (Fin n) →₀ ℕ) :=
+    MvPolynomial.coeff d p * moment m (fun h => d (some h))
+  let f (d : Option (Fin n) →₀ ℕ) (t : ℝ) :=
+    coeff d * (t ^ (i + d none) * (1 - t) ^ j)
+  have hi (d : Option (Fin n) →₀ ℕ) :
+      IntervalIntegrable (f d) volume 0 1 := by
+    apply Continuous.intervalIntegrable
+    dsimp only [f]
+    fun_prop
+  unfold coefficient
+  calc
+    _ = ∫ t in (0 : ℝ)..1, ∑ d ∈ p.support, f d t := by
+      apply intervalIntegral.integral_congr_Ioo_of_le zero_le_one
+      intro t ht
+      rw [origin_value hn hm dirs ht.1 ht.2, Finset.mul_sum]
+      apply Finset.sum_congr rfl
+      intro d _
+      dsimp only [f, coeff, p]
+      rw [pow_add]
+      ring
+    _ = ∑ d ∈ p.support, ∫ t in (0 : ℝ)..1, f d t :=
+      intervalIntegral.integral_finsetSum (fun d _ => hi d)
+    _ = _ := by
+      unfold explicitValue
+      apply Finset.sum_congr rfl
+      intro d _
+      change (∫ t in (0 : ℝ)..1, coeff d * (t ^ (i + d none) * (1-t)^j)) = _
+      rw [intervalIntegral.integral_const_mul, integral_betaNat]
+      dsimp only [coeff, p]
+      ring
 
-end OMA.S_mo_252651
+end MO252651
+
+theorem OMA.solution : type_of% @OMA.S_mo_252651.main := by
+  intro n m i j hn hm dirs
+  exact MO252651.coefficients_formula hn hm i j dirs
+
+#print axioms OMA.solution
