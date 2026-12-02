@@ -1,0 +1,43 @@
+name: Check MO 218158 with the project's Lean version
+on:
+  push:
+    branches: [verify-mo-218158]
+    paths:
+      - .github/workflows/verify-mo-218158.yml
+      - statements/mo-218158.lean
+      - verification/mo-218158/*.lean
+permissions:
+  contents: read
+jobs:
+  lean:
+    if: github.repository == 'AnkeE347/open-math-agents'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out the project's pinned Lean and Mathlib environment
+        uses: actions/checkout@v4
+        with:
+          repository: google-deepmind/formal-conjectures
+          ref: 9097e2f90e66d2f6244209cb1c07f7120d17ec53
+          path: formal-conjectures
+      - name: Install the pinned compiler and restore Mathlib
+        working-directory: formal-conjectures
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          export PATH="$HOME/.elan/bin:$PATH"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          lake exe cache get
+          lean --version
+      - name: Typecheck the submitted statement
+        working-directory: formal-conjectures
+        run: lake env lean ../statements/mo-218158.lean
+      - name: Check standalone proof modules when present
+        working-directory: formal-conjectures
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for module in ../verification/mo-218158/*.lean; do
+            lake env lean -DwarningAsError=true "$module"
+          done
