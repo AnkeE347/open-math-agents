@@ -113,7 +113,7 @@ theorem integral_betaNat (a b : ℕ) :
       Nat.cast_mul, Nat.cast_add]
     have ha : (a.factorial : ℝ) ≠ 0 := by positivity
     have hp : (a : ℝ) + 1 ≠ 0 := by positivity
-    field_simp [ha, hp] <;> ring
+    field_simp [ha, hp]
   | succ b ih =>
     have hint (k : ℕ) : IntervalIntegrable
         (fun t : ℝ => t ^ k * (1 - t) ^ b) MeasureTheory.volume 0 1 :=
@@ -698,5 +698,3 @@ end MO252651
 theorem OMA.solution : type_of% @OMA.S_mo_252651.main := by
   intro n m i j hn hm dirs
   exact MO252651.coefficients_formula hn hm i j dirs
-
-#print axioms OMA.solution

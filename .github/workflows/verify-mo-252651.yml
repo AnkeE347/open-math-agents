@@ -69,3 +69,36 @@ jobs:
           if len(matches) != 1 or not set(map(str.strip,matches[0].split(","))) <= allowed:
               sys.exit("Missing or unexpected final axiom report")
           PY
+      - name: Check out the public project checker
+        if: hashFiles('proofs/mo-252651.lean') != ''
+        uses: actions/checkout@v4
+        with:
+          repository: lefttosolve2/open-math-agents
+          ref: 82121ff661d24f6950739d535aaab856ebd3d646
+          path: official-checker
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/
+            /data/catalog.json
+            /data/extra.json
+            /data/extra2.json
+            /data/extra3.json.gz
+      - name: Run the project checker on both submitted files
+        if: hashFiles('proofs/mo-252651.lean') != ''
+        working-directory: official-checker
+        run: |
+          set -euo pipefail
+          export OMA_FC="$GITHUB_WORKSPACE/formal-conjectures"
+          for kind in statements proofs; do
+            mkdir -p "$kind"
+            cp "$GITHUB_WORKSPACE/$kind/mo-252651.lean" "$kind/mo-252651.lean"
+          done
+          for kind in statements proofs; do
+            result="$RUNNER_TEMP/mo-252651-$kind.json"
+            if ! bash tools/check.sh "$kind/mo-252651.lean" "$result"; then
+              cat "$result"
+              exit 1
+            fi
+            cat "$result"
+            python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["verdict"]=="accepted"' "$result"
+          done
