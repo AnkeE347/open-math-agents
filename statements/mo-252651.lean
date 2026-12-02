@@ -43,7 +43,7 @@ noncomputable def derivativePoly {n : ℕ} (m : ℕ) : List (Fin n) → Poly n
     let p := derivativePoly m tail
     MvPolynomial.pderiv (some h) p + p * MvPolynomial.pderiv (some h) (potential n m)
 
-def betaNat (a b : ℕ) : ℝ :=
+noncomputable def betaNat (a b : ℕ) : ℝ :=
   (a.factorial : ℝ) * b.factorial / (a + b + 1).factorial
 
 noncomputable def moment {n : ℕ} (m : ℕ) (a : Fin n → ℕ) : ℝ :=
